@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: marky-local: https: http:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Untitled - Marky</title>
+</head>
+<body data-theme="github">
+  <div id="app" class="app-shell">
+    <!-- Left Sidebar (Files + Outline) -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <button id="tab-files" class="sidebar-tab" type="button">文件</button>
+        <button id="tab-outline" class="sidebar-tab active" type="button">大纲</button>
+      </div>
+
+      <div id="panel-files" class="sidebar-panel hidden">
+        <div class="files-toolbar">
+          <span id="folder-name" class="folder-name" title="当前文件夹">未打开文件夹</span>
+          <div class="files-actions">
+            <button id="btn-open-file" class="icon-btn" title="打开 .md 文件 (Ctrl+O)" type="button">
+              <svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688Z"/></svg>
+            </button>
+            <button id="btn-open-folder" class="icon-btn" title="打开文件夹（加载整个目录的 .md）" type="button">
+              <svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M1.75 2A1.75 1.75 0 0 0 0 3.75v8.5C0 13.216.784 14 1.75 14h12.5A1.75 1.75 0 0 0 16 12.25v-6.5A1.75 1.75 0 0 0 14.25 4H7.5L6.1 2.45A1.25 1.25 0 0 0 5.17 2H1.75Z"/></svg>
+            </button>
+            <button id="btn-new-file-in-folder" class="icon-btn" title="新建 Markdown 文件" type="button">
+              <svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg>
+            </button>
+            <button id="btn-refresh-files" class="icon-btn" title="刷新文件列表" type="button">
+              <svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="files-search-wrap">
+          <input id="files-search" class="files-search" type="text" placeholder="搜索文件..." />
+        </div>
+        <div id="file-tree" class="file-tree"></div>
+      </div>
+
+      <div id="panel-outline" class="sidebar-panel">
+        <div class="outline-toolbar">
+          <span class="outline-toolbar-title">大纲</span>
+          <div class="outline-actions">
+            <button id="btn-outline-locate" class="icon-btn" title="定位并展开当前章节" type="button">
+              <svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M8 1a.75.75 0 0 1 .75.75v1.312a5.002 5.002 0 0 1 4.188 4.188h1.312a.75.75 0 0 1 0 1.5h-1.312a5.002 5.002 0 0 1-4.188 4.188v1.312a.75.75 0 0 1-1.5 0v-1.312A5.002 5.002 0 0 1 3.062 8.75H1.75a.75.75 0 0 1 0-1.5h1.312A5.002 5.002 0 0 1 7.25 3.062V1.75A.75.75 0 0 1 8 1Zm0 3.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm0 2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/></svg>
+            </button>
+            <button id="btn-outline-expand-all" class="icon-btn" title="全部展开大纲" type="button">
+              <svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M3.22 3.22a.75.75 0 0 1 1.06 0L8 6.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 4.28a.75.75 0 0 1 0-1.06Zm0 5a.75.75 0 0 1 1.06 0L8 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 9.28a.75.75 0 0 1 0-1.06Z"/></svg>
+            </button>
+            <button id="btn-outline-default-fold" class="icon-btn" title="默认折叠（仅展开到二级标题，自动折叠三四级）" type="button">
+              <svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M2.5 3.25a.75.75 0 0 1 .75-.75h9.5a.75.75 0 0 1 0 1.5h-9.5a.75.75 0 0 1-.75-.75Zm2 4.75a.75.75 0 0 1 .75-.75h7.5a.75.75 0 0 1 0 1.5h-7.5a.75.75 0 0 1-.75-.75Zm2.5 4.75a.75.75 0 0 1 .75-.75h5a.75.75 0 0 1 0 1.5h-5a.75.75 0 0 1-.75-.75Z"/></svg>
+            </button>
+            <button id="btn-outline-collapse-all" class="icon-btn" title="全部折叠大纲" type="button">
+              <svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M3.22 7.78a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 1 1-1.06 1.06L8 4.06 4.28 7.78a.75.75 0 0 1-1.06 0Zm0 5a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 1 1-1.06 1.06L8 9.06l-3.72 3.72a.75.75 0 0 1-1.06 0Z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="outline-list" class="outline-list">
+          <div class="outline-empty">暂无标题大纲</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Sidebar Resizer -->
+    <div id="sidebar-resizer" class="sidebar-resizer"></div>
+
+    <!-- Main Editor Area -->
+    <main id="main-area" class="main-area">
+      <!-- External Change / Read Error Notice Banner -->
+      <div id="notice-banner" class="notice-banner hidden">
+        <span id="notice-banner-text"></span>
+        <div id="notice-banner-actions" class="notice-banner-actions"></div>
+      </div>
+
+      <!-- Floating Find & Replace Bar -->
+      <div id="find-bar" class="find-bar hidden">
+        <div class="find-row">
+          <input id="find-input" type="text" placeholder="查找..." autocomplete="off" />
+          <span id="find-count" class="find-count">0/0</span>
+          <button id="find-prev" class="find-btn" title="上一个 (Shift+Enter)" type="button">↑</button>
+          <button id="find-next" class="find-btn" title="下一个 (Enter)" type="button">↓</button>
+          <button id="find-case" class="find-btn" title="区分大小写" type="button">Aa</button>
+          <button id="find-toggle-replace" class="find-btn" title="展开/收起替换" type="button">替换</button>
+          <button id="find-close" class="find-btn" title="关闭 (Esc)" type="button">×</button>
+        </div>
+        <div id="replace-row" class="find-row hidden">
+          <input id="replace-input" type="text" placeholder="替换为..." autocomplete="off" />
+          <button id="replace-one" class="find-btn wide" type="button">替换</button>
+          <button id="replace-all" class="find-btn wide" type="button">全部替换</button>
+        </div>
+      </div>
+
+      <!-- Right-Click Context Menu (ONLY opens on right-click, never blocks selection!) -->
+      <div id="context-menu" class="context-menu hidden"></div>
+
+      <!-- Table Floating Toolbar -->
+      <div id="table-toolbar" class="table-toolbar hidden">
+        <button data-tcmd="addRowBefore" title="在上方插入行" type="button">+行↑</button>
+        <button data-tcmd="addRowAfter" title="在下方插入行" type="button">+行↓</button>
+        <button data-tcmd="deleteRow" title="删除当前行" type="button">-行</button>
+        <span class="st-sep"></span>
+        <button data-tcmd="addColBefore" title="在左侧插入列" type="button">+列←</button>
+        <button data-tcmd="addColAfter" title="在右侧插入列" type="button">+列→</button>
+        <button data-tcmd="deleteCol" title="删除当前列" type="button">-列</button>
+        <span class="st-sep"></span>
+        <button data-tcmd="alignLeft" title="左对齐" type="button">左</button>
+        <button data-tcmd="alignCenter" title="居中对齐" type="button">中</button>
+        <button data-tcmd="alignRight" title="右对齐" type="button">右</button>
+        <span class="st-sep"></span>
+        <button data-tcmd="deleteTable" title="删除整个表格" class="danger" type="button">删表</button>
+      </div>
+
+      <!-- Editor Scroll Container -->
+      <div id="editor-scroller" class="editor-scroller">
+        <div id="write" class="typora-write"></div>
+        <div id="source-editor" class="source-editor hidden"></div>
+      </div>
+
+      <!-- Bottom Status Bar (Typora Footer) -->
+      <footer id="footer" class="footer">
+        <div class="footer-left">
+          <button id="btn-toggle-sidebar" class="footer-btn" title="显示/隐藏侧边栏 (Ctrl+Shift+L)" type="button">
+            <svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M2 2.75A.75.75 0 0 1 2.75 2h10.5a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75H2.75a.75.75 0 0 1-.75-.75V2.75Zm1.5.75v9h2.25v-9H3.5Zm3.75 0v9h5.25v-9H7.25Z"/></svg>
+          </button>
+          <button id="btn-toggle-source" class="footer-btn" title="启用源代码模式 (Ctrl+/)" type="button">&lt;/&gt;</button>
+          <span id="status-message" class="status-message"></span>
+        </div>
+
+        <div class="footer-right">
+          <button id="btn-auto-save" class="footer-btn" title="点击切换自动保存开关（仍可随时按 Ctrl+S 手动保存）" type="button">自动保存: 开</button>
+          <div class="footer-color-quick" title="选中文字快速上色 (Ctrl+Alt+1~4)">
+            <button class="fq-dot" data-color="#D32F2F" style="--swatch:#D32F2F" title="红 Ctrl+Alt+1" type="button"></button>
+            <button class="fq-dot" data-color="#1976D2" style="--swatch:#1976D2" title="蓝 Ctrl+Alt+2" type="button"></button>
+            <button class="fq-dot" data-color="#2E7D32" style="--swatch:#2E7D32" title="绿 Ctrl+Alt+3" type="button"></button>
+            <button class="fq-dot" data-color="#7B1FA2" style="--swatch:#7B1FA2" title="紫 Ctrl+Alt+4" type="button"></button>
+          </div>
+          <button id="btn-word-count" class="footer-btn word-count-btn" title="点击查看详细统计" type="button">0 词</button>
+        </div>
+      </footer>
+
+      <!-- Word Count Popover -->
+      <div id="word-count-popover" class="popover word-count-popover hidden">
+        <div class="popover-title">字数统计</div>
+        <div class="wc-grid">
+          <span>词数 / 汉字：</span><strong id="wc-words">0</strong>
+          <span>字符数（含空格）：</span><strong id="wc-chars">0</strong>
+          <span>字符数（不含空格）：</span><strong id="wc-chars-no-space">0</strong>
+          <span>行数：</span><strong id="wc-lines">0</strong>
+          <span>预计阅读时间：</span><strong id="wc-read-time">1 分钟</strong>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Quick Open Modal (Ctrl+P) -->
+  <div id="quick-open-backdrop" class="modal-backdrop hidden">
+    <div class="quick-open-box">
+      <input id="quick-open-input" class="quick-open-input" type="text" placeholder="快速打开最近或当前目录的 Markdown 文件..." autocomplete="off" />
+      <div id="quick-open-list" class="quick-open-list"></div>
+    </div>
+  </div>
+
+  <!-- Generic Input Modal (Link / Image / Insert Table / New File) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-box" class="modal-box">
+      <div id="modal-title" class="modal-title">插入</div>
+      <div id="modal-body" class="modal-body"></div>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="modal-btn" type="button">取消</button>
+        <button id="modal-ok" class="modal-btn primary" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,1787 @@
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  font-family: var(--font-body);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.app-shell {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+/* ==================== Sidebar ==================== */
+.sidebar {
+  width: 250px;
+  min-width: 180px;
+  max-width: 480px;
+  background-color: var(--side-bar-bg);
+  border-right: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.sidebar.collapsed {
+  display: none;
+}
+
+.sidebar-resizer {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  margin-left: -2px;
+  z-index: 10;
+  flex-shrink: 0;
+}
+
+.sidebar-resizer:hover,
+.sidebar-resizer.dragging {
+  background: var(--accent-color);
+  opacity: 0.45;
+}
+
+.sidebar.collapsed + .sidebar-resizer {
+  display: none;
+}
+
+.sidebar-header {
+  display: flex;
+  border-bottom: 1px solid var(--border-color);
+  padding: 6px 8px 0;
+  gap: 4px;
+}
+
+.sidebar-tab {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-color);
+  padding: 7px 6px 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.sidebar-tab:hover {
+  color: var(--text-color);
+}
+
+.sidebar-tab.active {
+  color: var(--text-color);
+  border-bottom-color: var(--accent-color);
+  font-weight: 600;
+}
+
+.sidebar-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.files-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 6px;
+  gap: 6px;
+}
+
+.folder-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.files-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--muted-color);
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-color);
+}
+
+.files-search-wrap {
+  padding: 0 10px 8px;
+}
+
+.files-search {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  outline: none;
+}
+
+.files-search:focus {
+  border-color: var(--accent-color);
+}
+
+.file-tree,
+.outline-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 6px 16px;
+  font-size: 13px;
+}
+
+.tree-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-item:hover {
+  background: var(--hover-bg);
+}
+
+.tree-item.active {
+  background: var(--selection-bg);
+  font-weight: 600;
+}
+
+.tree-item .tree-icon {
+  font-size: 12px;
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.tree-folder-children {
+  padding-left: 14px;
+}
+
+.tree-folder-children.collapsed {
+  display: none;
+}
+
+.outline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 4px 12px;
+  gap: 6px;
+  border-bottom: 1px solid transparent;
+}
+
+.outline-toolbar-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-color);
+  letter-spacing: 0.02em;
+}
+
+.outline-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.outline-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 4px;
+  border-left: 2.5px solid transparent;
+  cursor: pointer;
+  color: var(--text-color);
+  line-height: 1.5;
+  font-size: 13px;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  user-select: none;
+}
+
+.outline-item:hover {
+  background: var(--hover-bg);
+  color: var(--accent-color);
+}
+
+.outline-item.active {
+  background: var(--selection-bg);
+  color: var(--accent-color);
+  border-left-color: var(--accent-color);
+  font-weight: 600;
+}
+
+.outline-item.ancestor-active {
+  background: color-mix(in srgb, var(--selection-bg) 55%, transparent);
+  color: var(--accent-color);
+  border-left-color: color-mix(in srgb, var(--accent-color) 60%, transparent);
+  font-weight: 600;
+}
+
+.outline-toggle {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: transform 0.14s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.outline-toggle:hover {
+  background: var(--hover-bg);
+  color: var(--text-color);
+}
+
+.outline-toggle.expanded svg {
+  transform: rotate(90deg);
+}
+
+.outline-toggle svg {
+  transition: transform 0.14s ease;
+}
+
+.outline-toggle-spacer {
+  width: 18px;
+  height: 18px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.outline-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outline-children {
+  display: block;
+}
+
+.outline-children.collapsed {
+  display: none;
+}
+
+.outline-item.level-1 { font-weight: 600; }
+.outline-item.level-3 { font-size: 12.5px; }
+.outline-item.level-4 { font-size: 12px; color: var(--muted-color); }
+.outline-item.level-5 { font-size: 12px; color: var(--muted-color); }
+.outline-item.level-6 { font-size: 12px; color: var(--muted-color); }
+.outline-item.level-4.active,
+.outline-item.level-5.active,
+.outline-item.level-6.active,
+.outline-item.level-4.ancestor-active,
+.outline-item.level-5.ancestor-active,
+.outline-item.level-6.ancestor-active {
+  color: var(--accent-color);
+}
+
+.outline-empty {
+  padding: 20px 12px;
+  color: var(--muted-color);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* ==================== Main Area ==================== */
+.main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg-color);
+}
+
+.editor-scroller {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.typora-write {
+  max-width: var(--write-max-width);
+  margin: 0 auto;
+  padding: 36px 48px 160px;
+  min-height: calc(100vh - 30px);
+}
+
+.source-editor {
+  height: 100%;
+  width: 100%;
+}
+
+/* ==================== ProseMirror / Typora Typography ==================== */
+.typora-editor-body {
+  outline: none;
+  line-height: 1.72;
+  color: var(--text-color);
+  word-wrap: break-word;
+  font-size: var(--editor-font-size, 16px);
+}
+
+.typora-editor-body > *:first-child {
+  margin-top: 0;
+}
+
+.typora-editor-body p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--muted-color);
+  opacity: 0.55;
+  pointer-events: none;
+  height: 0;
+}
+
+.typora-editor-body h1,
+.typora-editor-body h2,
+.typora-editor-body h3,
+.typora-editor-body h4,
+.typora-editor-body h5,
+.typora-editor-body h6 {
+  position: relative;
+  font-family: var(--font-heading);
+  color: var(--heading-color);
+  font-weight: 700;
+  line-height: 1.35;
+  margin-top: 1.25em;
+  margin-bottom: 0.65em;
+}
+
+/* Typora-style active heading level indicator (H1..H6) — only visible when editor is focused */
+.typora-editor-body:focus-within .is-active-heading::before {
+  content: attr(data-heading-label);
+  position: absolute;
+  left: -34px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: var(--font-body);
+  color: var(--muted-color);
+  opacity: 0.65;
+  line-height: 1;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* <kbd> keycaps & RawHtmlBlock (lossless HTML/footnote preservation) */
+.typora-editor-body kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  line-height: 1.3;
+  color: var(--text-color);
+  background: var(--code-bg);
+  border: 1px solid var(--border-color);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+}
+
+.raw-html-block-node {
+  margin: 0.8em 0;
+  border-radius: 4px;
+}
+
+.raw-html-preview {
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.raw-html-preview:hover {
+  background: var(--active-line-bg);
+}
+
+.raw-html-comment {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-color);
+  opacity: 0.72;
+}
+
+.raw-footnote-def {
+  font-size: 0.9em;
+  color: var(--muted-color);
+  border-left: 2px solid var(--border-color);
+  padding-left: 10px;
+}
+
+.raw-html-editor {
+  background: var(--code-block-bg);
+  border: 1px solid var(--code-block-border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin-bottom: 6px;
+}
+
+.mermaid-to-code-btn {
+  border: 1px solid var(--border-color);
+  background: var(--bg-color);
+  color: var(--muted-color);
+  border-radius: 3px;
+  padding: 1px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mermaid-to-code-btn:hover {
+  color: var(--text-color);
+  border-color: var(--accent-color);
+}
+
+/* Inline Markdown syntax reveal markers when cursor is inside formatted text */
+.md-syntax-marker {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  font-weight: 400;
+  font-style: normal;
+  text-decoration: none !important;
+  color: var(--muted-color);
+  opacity: 0.68;
+  user-select: none;
+  pointer-events: none;
+  padding: 0 1px;
+}
+
+.md-syntax-marker.md-syntax-empty {
+  opacity: 0.85;
+}
+
+.md-syntax-marker.md-syntax-empty-code {
+  background-color: var(--code-bg);
+  border-radius: 3px;
+}
+
+.md-syntax-marker.md-syntax-empty-highlight {
+  background-color: #fff3a3;
+  color: #5d4037;
+  border-radius: 2px;
+}
+
+body[data-theme="night"] .md-syntax-marker.md-syntax-empty-highlight {
+  background-color: rgba(255, 224, 102, 0.32);
+  color: #ffe066;
+}
+
+/* WYSIWYG Find & Replace visible match highlights (even while #find-input holds focus) */
+.marky-find-match {
+  background-color: rgba(255, 213, 79, 0.45);
+  border-radius: 2px;
+}
+
+.marky-find-match-active {
+  background-color: rgba(255, 152, 0, 0.65);
+  outline: 1px solid rgba(230, 81, 0, 0.8);
+}
+
+body[data-theme="night"] .marky-find-match {
+  background-color: rgba(255, 213, 79, 0.28);
+}
+
+body[data-theme="night"] .marky-find-match-active {
+  background-color: rgba(255, 152, 0, 0.55);
+  outline-color: #ffb74d;
+}
+
+/* Instant empty inline code pill (legacy fallback) */
+.md-code-empty-pill,
+.md-mark-empty-pill {
+  display: inline-block;
+  min-width: 14px;
+  border-radius: 3px;
+  padding: 0 3px;
+  margin: 0 1px;
+  vertical-align: baseline;
+  pointer-events: none;
+  user-select: none;
+}
+
+.md-code-empty-pill {
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border, #e7eaed);
+}
+
+.md-mark-empty-pill {
+  min-width: 8px;
+  border: 1px dashed var(--border-color);
+}
+
+.md-mark-empty-pill.md-empty-highlight {
+  min-width: 14px;
+  background-color: var(--highlight-bg, #fff3a3);
+  border: 1px solid rgba(202, 165, 22, 0.45);
+}
+
+/* [TOC] Block — Exact Typora borderless transparent indented blue links */
+.md-toc {
+  position: relative;
+  margin: 0.8em 0 1.2em;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  user-select: none;
+  border-radius: 4px;
+  transition: background 0.12s;
+}
+
+.md-toc:hover {
+  background: var(--active-line-bg);
+}
+
+.md-toc-tooltip {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  font-size: 11px;
+  color: var(--muted-color);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.md-toc:hover .md-toc-tooltip {
+  opacity: 0.75;
+}
+
+.md-toc-content {
+  display: block;
+}
+
+.md-toc-item {
+  line-height: 1.72;
+  font-size: 0.96em;
+}
+
+.md-toc-item.md-toc-top {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.md-toc-inner {
+  color: var(--accent-color);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.md-toc-inner:hover {
+  text-decoration: underline;
+}
+
+.md-toc-empty {
+  font-size: 13px;
+  color: var(--muted-color);
+  font-style: italic;
+}
+
+.typora-editor-body h1 {
+  font-size: 2.1em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.typora-editor-body h2 {
+  font-size: 1.65em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.typora-editor-body h3 { font-size: 1.35em; }
+.typora-editor-body h4 { font-size: 1.15em; }
+.typora-editor-body h5 { font-size: 1.0em; }
+.typora-editor-body h6 { font-size: 0.95em; color: var(--muted-color); }
+
+.typora-editor-body p {
+  margin: 0.72em 0;
+}
+
+.typora-editor-body a {
+  color: var(--accent-color);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.typora-editor-body a:hover {
+  text-decoration: underline;
+}
+
+.typora-editor-body blockquote {
+  margin: 0.9em 0;
+  padding: 2px 15px;
+  border-left: 4px solid var(--blockquote-border);
+  color: var(--blockquote-color);
+}
+
+.typora-editor-body ul,
+.typora-editor-body ol {
+  padding-left: 26px;
+  margin: 0.6em 0;
+}
+
+.typora-editor-body li {
+  margin: 0.22em 0;
+}
+
+.typora-editor-body li > p {
+  margin: 0.15em 0;
+}
+
+/* Task Lists */
+.typora-editor-body ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 4px;
+}
+
+.typora-editor-body ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.typora-editor-body ul[data-type="taskList"] li > label {
+  flex-shrink: 0;
+  margin-top: 3px;
+  user-select: none;
+}
+
+.typora-editor-body ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  accent-color: var(--accent-color);
+}
+
+.typora-editor-body ul[data-type="taskList"] li[data-checked="true"] > div {
+  opacity: 0.7;
+}
+
+.typora-editor-body hr {
+  border: none;
+  border-top: 2px solid var(--border-color);
+  margin: 1.5em 0;
+}
+
+.typora-editor-body mark {
+  background: #fff3a3;
+  color: inherit;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+body[data-theme="night"] .typora-editor-body mark {
+  color: #222222;
+}
+
+/* Ensure explicit user text colors ALWAYS apply inside highlight, inline code, links, etc. */
+.typora-editor-body [style*="color"] mark,
+.typora-editor-body [style*="color"] code,
+.typora-editor-body [style*="color"] a,
+body[data-theme="night"] .typora-editor-body [style*="color"] mark {
+  color: inherit;
+}
+
+/* Inline code — Exact Typora GitHub pill (light bg + subtle border + crisp monospace) */
+.typora-editor-body :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border, #e7eaed);
+  padding: 0 4px 1px;
+  margin: 0 2px;
+  border-radius: 3px;
+}
+
+/* Code Fence Block (Typora-style with line numbers, always-visible copy icon, external bottom-right lang box) */
+.code-fence-outer {
+  margin: 1em 0 1.15em;
+}
+
+.code-fence-wrapper {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--code-block-border);
+  border-radius: 4px;
+  background-color: var(--code-block-bg);
+  overflow: hidden;
+}
+
+.code-line-numbers {
+  flex-shrink: 0;
+  min-width: 38px;
+  padding: 12px 10px 12px 8px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  line-height: 1.55;
+  color: var(--muted-color);
+  opacity: 0.72;
+  border-right: 1px solid var(--code-block-border);
+  background: rgba(127, 127, 127, 0.04);
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.code-line-num {
+  line-height: 1.55;
+}
+
+.code-fence-pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 42px 12px 14px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  line-height: 1.55;
+  background: transparent;
+}
+
+.code-fence-pre code {
+  font-family: inherit;
+  background: transparent;
+  padding: 0;
+  white-space: pre;
+  display: block;
+}
+
+.code-copy-btn {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--popover-bg);
+  color: var(--muted-color);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.75;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.code-copy-btn:hover {
+  opacity: 1;
+  color: var(--text-color);
+  border-color: var(--accent-color);
+}
+
+.code-copy-btn.copied {
+  opacity: 1;
+  color: #2e7d32;
+  border-color: #2e7d32;
+}
+
+.code-lang-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 3px;
+}
+
+.code-lang-input {
+  width: 112px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-color);
+  color: var(--muted-color);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 3px;
+  outline: none;
+}
+
+.code-lang-input:hover,
+.code-lang-input:focus {
+  border-color: var(--accent-color);
+  color: var(--text-color);
+}
+
+/* Tables (Clean Typora style: ONLY header row tinted, horizontal scroll for wide tables) */
+.typora-editor-body .tableWrapper {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 1.1em 0;
+}
+
+.typora-editor-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0;
+  table-layout: auto;
+}
+
+.typora-editor-body th,
+.typora-editor-body td {
+  border: 1px solid var(--table-border);
+  padding: 7px 12px;
+  min-width: 64px;
+  vertical-align: top;
+}
+
+.typora-editor-body th {
+  background-color: var(--table-header-bg);
+  font-weight: 700;
+}
+
+.typora-editor-body td {
+  background-color: var(--bg-color);
+}
+
+.typora-editor-body td.selectedCell,
+.typora-editor-body th.selectedCell {
+  background-color: var(--selection-bg) !important;
+}
+
+.typora-editor-body td p,
+.typora-editor-body th p {
+  margin: 0;
+}
+
+/* Images with Typora-style hover zoom bar & drag-resize handle */
+.typora-image-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.typora-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: 3px;
+  cursor: pointer;
+  display: block;
+}
+
+.typora-image-wrap.ProseMirror-selectednode .typora-image,
+.ProseMirror-selectednode > .typora-image {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.typora-image-resizer {
+  position: absolute;
+  top: 50%;
+  right: -5px;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 36px;
+  border-radius: 4px;
+  background: var(--accent-color);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: ew-resize;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.typora-image-zoom-bar {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.typora-image-wrap:hover .typora-image-resizer,
+.typora-image-wrap:hover .typora-image-zoom-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.typora-image-zoom-bar button {
+  border: none;
+  background: transparent;
+  color: var(--muted-color);
+  font-size: 11px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.typora-image-zoom-bar button:hover {
+  background: var(--hover-bg);
+  color: var(--text-color);
+}
+
+.typora-image-zoom-bar button.active {
+  background: var(--accent-color);
+  color: #ffffff;
+}
+
+.typora-image-broken {
+  display: inline-block;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--muted-color);
+  background: var(--code-bg);
+  border: 1px dashed var(--border-color);
+  border-radius: 4px;
+}
+
+/* ==================== Math Nodes (KaTeX) ==================== */
+.inline-math-node {
+  display: inline-block;
+  padding: 0 3px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.inline-math-node:hover {
+  background: var(--hover-bg);
+}
+
+.math-inline-popover {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: var(--popover-shadow);
+  min-width: 280px;
+}
+
+.math-delim {
+  font-family: var(--font-mono);
+  color: var(--muted-color);
+  font-size: 13px;
+  user-select: none;
+}
+
+.math-inline-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-color);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  min-width: 220px;
+}
+
+.block-math-node {
+  margin: 1em 0;
+  border-radius: 4px;
+}
+
+.block-math-editor {
+  background: var(--code-block-bg);
+  border: 1px solid var(--code-block-border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.block-math-textarea {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text-color);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.55;
+  padding: 4px 0;
+}
+
+.block-math-delim-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.block-math-hint {
+  font-size: 11px;
+  color: var(--muted-color);
+}
+
+.block-math-preview {
+  text-align: center;
+  padding: 10px 8px;
+  overflow-x: auto;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.12s;
+}
+
+.block-math-preview:hover {
+  background: var(--hover-bg);
+}
+
+.math-empty {
+  color: var(--muted-color);
+  font-size: 13px;
+  font-style: italic;
+}
+
+.math-error {
+  color: #d32f2f;
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+
+/* ==================== Mermaid Diagram Block ==================== */
+.mermaid-block-node {
+  margin: 1.1em 0;
+  border-radius: 5px;
+}
+
+.mermaid-editor-box {
+  background: var(--code-block-bg);
+  border: 1px solid var(--code-block-border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.mermaid-editor-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--muted-color);
+  margin-bottom: 4px;
+}
+
+.mermaid-textarea {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text-color);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mermaid-preview {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow-x: auto;
+}
+
+.mermaid-preview:hover {
+  background: var(--hover-bg);
+}
+
+.mermaid-preview svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-empty {
+  color: var(--muted-color);
+  font-size: 13px;
+}
+
+.mermaid-error {
+  color: #d32f2f;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  padding: 8px;
+}
+
+/* ==================== Floating Toolbars & Find Bar ==================== */
+.find-bar {
+  position: absolute;
+  top: 10px;
+  right: 22px;
+  z-index: 1200;
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: var(--popover-shadow);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.find-row input {
+  width: 210px;
+  padding: 4px 8px;
+  font-size: 13px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  outline: none;
+}
+
+.find-row input:focus {
+  border-color: var(--accent-color);
+}
+
+.find-count {
+  font-size: 12px;
+  color: var(--muted-color);
+  min-width: 38px;
+  text-align: center;
+}
+
+.find-btn {
+  border: 1px solid var(--border-color);
+  background: var(--bg-color);
+  color: var(--text-color);
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.find-btn:hover {
+  background: var(--hover-bg);
+}
+
+.find-btn.active {
+  background: var(--accent-color);
+  color: #ffffff;
+  border-color: var(--accent-color);
+}
+
+.find-btn.wide {
+  padding: 3px 10px;
+}
+
+/* Custom Right-Click Context Menu (scrollable on short windows, fixes F58) */
+.context-menu {
+  position: fixed;
+  z-index: 2600;
+  min-width: 224px;
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  box-shadow: var(--popover-shadow);
+  padding: 6px;
+  user-select: none;
+  font-size: 13px;
+}
+
+/* Notice / External Conflict Banner */
+.notice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  background: #fff8e1;
+  border-bottom: 1px solid #f0d58c;
+  color: #5d4037;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+body[data-theme="night"] .notice-banner {
+  background: #3d3522;
+  border-bottom-color: #6b5a2f;
+  color: #f3e5ab;
+}
+
+.notice-banner-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.notice-banner-actions button {
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.notice-banner-actions button:hover {
+  opacity: 0.8;
+}
+
+/* Quick Open Modal (Ctrl+P) */
+.quick-open-box {
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: var(--popover-shadow);
+  width: 560px;
+  max-width: 92vw;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 18vh;
+}
+
+.quick-open-input {
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-color);
+  font-size: 14px;
+  outline: none;
+}
+
+.quick-open-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.quick-open-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--text-color);
+  font-size: 13px;
+}
+
+.quick-open-item:hover,
+.quick-open-item.selected {
+  background: var(--selection-bg);
+}
+
+.quick-open-item .qo-path {
+  font-size: 11.5px;
+  color: var(--muted-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 58%;
+}
+
+.cm-row-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 6px;
+  flex-wrap: wrap;
+}
+
+.cm-divider {
+  height: 1px;
+  background: var(--border-color);
+  margin: 4px 2px;
+}
+
+.cm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-color);
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.cm-item:hover {
+  background: var(--hover-bg);
+  color: var(--accent-color);
+}
+
+.cm-item.danger:hover {
+  color: #d32f2f;
+}
+
+.cm-shortcut {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-color);
+  margin-left: 16px;
+}
+
+.cm-section-label {
+  font-size: 11px;
+  color: var(--muted-color);
+  padding: 2px 10px 3px;
+}
+
+.st-btn {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-color);
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.st-btn:hover {
+  background: var(--hover-bg);
+}
+
+.st-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-color);
+  margin: 0 3px;
+}
+
+.st-color {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 0, 0, 0.16);
+  background: var(--swatch);
+  cursor: pointer;
+  transition: transform 0.12s;
+  padding: 0;
+}
+
+.st-color:hover {
+  transform: scale(1.18);
+}
+
+.st-color-picker {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px dashed var(--muted-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted-color);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.st-color-picker input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Table Floating Toolbar */
+.table-toolbar {
+  position: fixed;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 7px;
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: var(--popover-shadow);
+  user-select: none;
+}
+
+.table-toolbar button {
+  border: none;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.table-toolbar button:hover {
+  background: var(--hover-bg);
+}
+
+.table-toolbar button.danger:hover {
+  color: #d32f2f;
+}
+
+/* ==================== Bottom Footer Bar ==================== */
+.footer {
+  height: 28px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--muted-color);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.footer-left,
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted-color);
+  padding: 2px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.footer-btn:hover,
+.footer-btn.active {
+  background: var(--hover-bg);
+  color: var(--text-color);
+}
+
+.status-message {
+  font-size: 12px;
+  color: var(--accent-color);
+}
+
+.footer-color-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+}
+
+.fq-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  background: var(--swatch);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s;
+}
+
+.fq-dot:hover {
+  transform: scale(1.25);
+}
+
+/* Word Count Popover */
+.popover {
+  position: absolute;
+  right: 12px;
+  bottom: 34px;
+  z-index: 1600;
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: var(--popover-shadow);
+  padding: 12px 16px;
+  min-width: 220px;
+  font-size: 13px;
+}
+
+.popover-title {
+  font-weight: 700;
+  margin-bottom: 8px;
+  color: var(--heading-color);
+}
+
+.wc-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 14px;
+  color: var(--muted-color);
+}
+
+.wc-grid strong {
+  color: var(--text-color);
+  text-align: right;
+}
+
+/* Focus Mode & Typewriter Mode */
+body.focus-mode .typora-editor-body > * {
+  opacity: 0.3;
+  transition: opacity 0.2s;
+}
+
+body.focus-mode .typora-editor-body > *.has-focus {
+  opacity: 1;
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal-box {
+  background: var(--popover-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: var(--popover-shadow);
+  width: 420px;
+  max-width: 92vw;
+  padding: 16px 20px;
+}
+
+.modal-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--heading-color);
+  margin-bottom: 12px;
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modal-field label {
+  font-size: 12px;
+  color: var(--muted-color);
+}
+
+.modal-field input {
+  padding: 6px 9px;
+  font-size: 13px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  outline: none;
+}
+
+.modal-field input:focus {
+  border-color: var(--accent-color);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.modal-btn {
+  padding: 5px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-color);
+  color: var(--text-color);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.modal-btn.primary {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #ffffff;
+}
+
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.shortcuts-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.shortcuts-table td:last-child {
+  text-align: right;
+  font-family: var(--font-mono);
+  color: var(--accent-color);
+}
+
+/* ==================== Print / PDF Export Styles ==================== */
+@media print {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #222222 !important;
+  }
+
+  /* Ensure Night theme prints crisply on white paper (fixes F52) */
+  body[data-theme="night"] {
+    --bg-color: #ffffff;
+    --text-color: #222222;
+    --heading-color: #111111;
+    --muted-color: #555555;
+    --border-color: #dddddd;
+    --code-bg: #f4f4f4;
+    --code-block-bg: #f8f8f8;
+    --code-block-border: #e5e5e5;
+    --table-border: #d8d8d8;
+    --table-header-bg: #f5f5f5;
+  }
+
+  body.focus-mode .typora-editor-body > * {
+    opacity: 1 !important;
+  }
+
+  .app-shell {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .sidebar,
+  .sidebar-resizer,
+  .footer,
+  .notice-banner,
+  .find-bar,
+  .context-menu,
+  .table-toolbar,
+  .popover,
+  .modal-backdrop,
+  .code-copy-btn,
+  .code-lang-footer,
+  .typora-image-resizer,
+  .typora-image-zoom-bar,
+  .block-math-editor,
+  .math-inline-popover,
+  .mermaid-editor-box,
+  .raw-html-editor,
+  .md-syntax-marker,
+  .md-code-empty-pill,
+  .md-mark-empty-pill,
+  .md-toc-tooltip,
+  .typora-editor-body .is-active-heading::before {
+    display: none !important;
+  }
+
+  .marky-find-match,
+  .marky-find-match-active {
+    background: transparent !important;
+    outline: none !important;
+  }
+
+  .main-area,
+  .editor-scroller {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .typora-write {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: auto !important;
+  }
+
+  /* Wrap long code lines in PDF/Print so nothing clips horizontally (fixes F53) */
+  .code-fence-pre {
+    overflow: visible !important;
+    padding-right: 12px !important;
+  }
+
+  .code-fence-pre code {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  pre, blockquote, table, .mermaid-block-node, .block-math-node {
+    break-inside: avoid;
+  }
+}
