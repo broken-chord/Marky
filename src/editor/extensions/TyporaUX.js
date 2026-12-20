@@ -144,9 +144,34 @@ function buildDecorations(state) {
       const span = findContiguousMarkRange($from, mark);
       if (!span) continue;
 
+      let openDelim = syntax.open;
+      let closeDelim = syntax.close;
+      let keySuffix = '';
+      if (name === 'code') {
+        // Use CommonMark minimal backtick fence when inline code contains literal backticks
+        const spanText = doc.textBetween(span.from, span.to, '', '');
+        let maxRun = 0;
+        let run = 0;
+        for (let i = 0; i < spanText.length; i++) {
+          if (spanText[i] === '`') {
+            run++;
+            if (run > maxRun) maxRun = run;
+          } else {
+            run = 0;
+          }
+        }
+        if (maxRun > 0) {
+          const ticks = '`'.repeat(maxRun + 1);
+          const needsPad = spanText.startsWith('`') || spanText.endsWith('`');
+          openDelim = needsPad ? `${ticks} ` : ticks;
+          closeDelim = needsPad ? ` ${ticks}` : ticks;
+          keySuffix = `-${ticks.length}-${needsPad ? 'p' : 'n'}`;
+        }
+      }
+
       decorations.push(
-        Decoration.widget(span.from, createSyntaxWidget(syntax.open, 'open'), { side: -1, key: `open-${name}-${span.from}` }),
-        Decoration.widget(span.to, createSyntaxWidget(syntax.close, 'close'), { side: 1, key: `close-${name}-${span.from}` })
+        Decoration.widget(span.from, createSyntaxWidget(openDelim, 'open'), { side: -1, key: `open-${name}-${span.from}${keySuffix}` }),
+        Decoration.widget(span.to, createSyntaxWidget(closeDelim, 'close'), { side: 1, key: `close-${name}-${span.from}${keySuffix}` })
       );
     }
   }
@@ -217,6 +242,82 @@ function parsePipeTableCells(line) {
   if (cells.length < 1) return null;
   if (cells.every((c) => /^:?-+:?$/.test(c))) return null;
   return cells;
+}
+
+// Helper: inspect whether cursor is at the start of a blank visual line inside a paragraph
+// (either an empty/whitespace-only paragraph, or immediately after a Shift+Enter hardBreak with only optional whitespace on that line)
+function getBlankLineStartContext($from) {
+  const parent = $from.parent;
+  if (parent.type.name !== 'paragraph') return null;
+  const parentStart = $from.start();
+  const curOffset = $from.parentOffset;
+
+  let off = 0;
+  let hasContentAfterOnLine = false;
+  let passedNextHardBreak = false;
+  let nextHardBreak = null;
+  let hasNonTextInWholePara = false;
+  let lastHardBreakBefore = null;
+  let nonWhitespaceSinceBreak = false;
+
+  parent.forEach((child) => {
+    const cStart = off;
+    const cEnd = off + child.nodeSize;
+    if (!child.isText) hasNonTextInWholePara = true;
+
+    if (cEnd <= curOffset) {
+      if (child.type.name === 'hardBreak') {
+        lastHardBreakBefore = { start: parentStart + cStart, end: parentStart + cEnd };
+        nonWhitespaceSinceBreak = false;
+      } else if (child.isText) {
+        if (child.text.trim().length > 0) nonWhitespaceSinceBreak = true;
+      } else {
+        nonWhitespaceSinceBreak = true;
+      }
+    } else if (cStart < curOffset && child.isText) {
+      const beforeSlice = child.text.slice(0, curOffset - cStart);
+      const afterSlice = child.text.slice(curOffset - cStart);
+      if (beforeSlice.trim().length > 0) nonWhitespaceSinceBreak = true;
+      if (afterSlice.trim().length > 0) hasContentAfterOnLine = true;
+    } else if (cStart >= curOffset && !passedNextHardBreak) {
+      if (child.type.name === 'hardBreak') {
+        passedNextHardBreak = true;
+        nextHardBreak = { start: parentStart + cStart, end: parentStart + cEnd };
+      } else if (child.isText) {
+        if (child.text.trim().length > 0) hasContentAfterOnLine = true;
+      } else {
+        hasContentAfterOnLine = true;
+      }
+    }
+    off = cEnd;
+  });
+
+  if (hasContentAfterOnLine) return null;
+
+  // Subcase A: whole paragraph is empty or whitespace-only (no images/formulas/hardBreaks)
+  if (!hasNonTextInWholePara && parent.textContent.trim() === '') {
+    return { kind: 'emptyParagraph', contentStart: parentStart, contentEnd: $from.end() };
+  }
+
+  // Subcase B: right after a Shift+Enter hardBreak (only optional whitespace on this visual line; preserves any following lines!)
+  if (lastHardBreakBefore && !nonWhitespaceSinceBreak) {
+    return {
+      kind: 'afterHardBreak',
+      breakStart: lastHardBreakBefore.start,
+      lineEnd: nextHardBreak ? nextHardBreak.start : $from.end(),
+      hasTrailingBreak: !!nextHardBreak,
+      trailingBreakSize: nextHardBreak ? nextHardBreak.end - nextHardBreak.start : 0
+    };
+  }
+
+  return null;
+}
+
+function isInTableNode($pos) {
+  for (let d = $pos.depth; d > 0; d--) {
+    if ($pos.node(d).type.name === 'table') return true;
+  }
+  return false;
 }
 
 export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
@@ -401,28 +502,58 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
                 : null;
               const afterHasCode = !!$from.nodeAfter?.isText && $from.nodeAfter.marks.some((m) => m.type === codeMarkType);
 
-              // Case 2: Empty inline code mode (user typed ``) on empty paragraph + 3rd ` -> ```
+              // Case 2: Empty inline code mode (user typed ``) + 3rd `
               if (storedHasCode && !beforeCodeMark && !afterHasCode) {
-                if ($from.parent.type.name === 'paragraph' && $from.parent.textContent === '') {
+                const blankLine = !isInTableNode($from) ? getBlankLineStartContext($from) : null;
+                if (blankLine?.kind === 'emptyParagraph') {
+                  // On an empty or whitespace-only paragraph: promote `` + ` into ``` for code block fence!
                   const tr = state.tr.removeStoredMark(codeMarkType);
-                  tr.insertText('```', from, to);
+                  tr.replaceWith(blankLine.contentStart, blankLine.contentEnd, state.schema.text('```'));
+                  tr.setSelection(TextSelection.create(tr.doc, blankLine.contentStart + 3));
                   view.dispatch(tr);
                   return true;
                 }
-                const tr = state.tr.removeStoredMark(codeMarkType);
+                if (blankLine?.kind === 'afterHardBreak') {
+                  // Right after Shift+Enter (<br>): split into its own paragraph starting with ``` (preserving any subsequent <br> lines)
+                  const tr = state.tr.removeStoredMark(codeMarkType);
+                  tr.delete(blankLine.breakStart, blankLine.lineEnd);
+                  tr.split(blankLine.breakStart);
+                  const newParaContentPos = blankLine.breakStart + 2;
+                  if (blankLine.hasTrailingBreak) {
+                    tr.delete(newParaContentPos, newParaContentPos + blankLine.trailingBreakSize);
+                    tr.split(newParaContentPos);
+                  }
+                  tr.insert(newParaContentPos, state.schema.text('```'));
+                  tr.setSelection(TextSelection.create(tr.doc, newParaContentPos + 3));
+                  view.dispatch(tr);
+                  return true;
+                }
+                // Mid-sentence (e.g. `示例：` + `` + `): insert a literal backtick INSIDE the inline code span
+                // so users can start inline code content with a literal backtick!
+                // (Exiting empty inline code without typing uses Backspace / ArrowLeft / ArrowRight.)
+                const tr = state.tr.insert(from, state.schema.text('`', state.storedMarks));
+                tr.setStoredMarks(state.storedMarks);
                 view.dispatch(tr);
                 return true;
               }
 
-              // Case 3: Inside or at end of existing inline code span -> exit cleanly
+              // Case 3: Inside an existing inline code span
               const inCode = state.storedMarks
                 ? storedHasCode
                 : !!beforeCodeMark;
               if (inCode && beforeCodeMark) {
-                const span = findContiguousMarkRange($from, beforeCodeMark);
-                const exitPos = span ? span.to : from;
-                const tr = state.tr.setSelection(TextSelection.create(state.doc, exitPos));
-                tr.removeStoredMark(codeMarkType);
+                if (!afterHasCode) {
+                  // At closing edge of inline code span -> exit cleanly
+                  const span = findContiguousMarkRange($from, beforeCodeMark);
+                  const exitPos = span ? span.to : from;
+                  const tr = state.tr.setSelection(TextSelection.create(state.doc, exitPos));
+                  tr.removeStoredMark(codeMarkType);
+                  view.dispatch(tr);
+                  return true;
+                }
+                // Strictly in the middle of an inline code span -> insert literal backtick inside code
+                const activeMarks = state.storedMarks || $from.nodeBefore.marks;
+                const tr = state.tr.insert(from, state.schema.text('`', activeMarks));
                 view.dispatch(tr);
                 return true;
               }
@@ -460,9 +591,11 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
                     const sub = child.text.slice(0, sliceEnd);
                     for (let i = sub.length - 1; i >= 0; i--) {
                       if (sub[i] === '`') {
-                        const prevCh = i > 0 ? sub[i - 1] : '';
-                        if (prevCh !== '\\' && prevCh !== '`') {
-                          openBacktickDocPos = parentStart + cStart + i;
+                        const paraIdx = cStart + i;
+                        const prevCh = paraIdx > 0 ? textBeforeCursor[paraIdx - 1] || '' : '';
+                        const nextCh = paraIdx + 1 < textBeforeCursor.length ? textBeforeCursor[paraIdx + 1] || '' : '';
+                        if (prevCh !== '\\' && prevCh !== '`' && nextCh !== '`') {
+                          openBacktickDocPos = parentStart + paraIdx;
                           break;
                         }
                       }
@@ -860,28 +993,55 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
           if (!empty || $from.parent.type.name !== 'paragraph') return false;
           if ($from.parentOffset !== $from.parent.content.size) return false;
           if (this.editor.isActive('table')) return false;
+          const hasNonTextChildren = (() => {
+            let found = false;
+            $from.parent.forEach((ch) => { if (!ch.isText) found = true; });
+            return found;
+          })();
+          if (hasNonTextChildren) return false;
+
           const line = $from.parent.textContent.trim();
           const pos = $from.before($from.depth);
           const end = $from.after($from.depth);
+          const parentContainer = $from.depth >= 2 ? $from.node($from.depth - 1).type.name : 'doc';
+          const isFirstInListItem =
+            (parentContainer === 'listItem' || parentContainer === 'taskItem') &&
+            $from.index($from.depth - 1) === 0;
 
-          if (/^\[toc\]$/i.test(line)) {
-            const toc = state.schema.nodes.tocBlock.create();
+          const replaceWithBlock = (blockNode, focusInsideBlock = false) => {
             const p = state.schema.nodes.paragraph.create();
-            const tr = state.tr.replaceWith(pos, end, [toc, p]);
-            tr.setSelection(TextSelection.near(tr.doc.resolve(pos + toc.nodeSize + 1), 1));
+            if (isFirstInListItem) {
+              // listItem/taskItem requires its first child to remain a paragraph (paragraph block*)
+              const leadP = state.schema.nodes.paragraph.create();
+              const tr = state.tr.replaceWith(pos, end, [leadP, blockNode, p]);
+              const targetPos = focusInsideBlock
+                ? pos + leadP.nodeSize + 1
+                : pos + leadP.nodeSize + blockNode.nodeSize + 1;
+              tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)), 1));
+              view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+            const tr = state.tr.replaceWith(pos, end, [blockNode, p]);
+            const targetPos = focusInsideBlock ? pos + 1 : pos + blockNode.nodeSize + 1;
+            tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)), 1));
             view.dispatch(tr.scrollIntoView());
             return true;
+          };
+
+          if (/^\[toc\]$/i.test(line)) {
+            return replaceWithBlock(state.schema.nodes.tocBlock.create(), false);
           }
 
           if (line === '$$') {
             const math = state.schema.nodes.blockMath.create({ latex: '' });
             const p = state.schema.nodes.paragraph.create();
-            const tr = state.tr.replaceWith(pos, end, [math, p]);
+            const nodes = isFirstInListItem ? [state.schema.nodes.paragraph.create(), math, p] : [math, p];
+            const tr = state.tr.replaceWith(pos, end, nodes);
             view.dispatch(tr.scrollIntoView());
             return true;
           }
 
-          const fenceMatch = line.match(/^(?:```|~~~)([a-zA-Z0-9_+-]*)$/);
+          const fenceMatch = line.match(/^(?:```|~~~)\s*([a-zA-Z0-9_+#.-]*)$/);
           if (fenceMatch) {
             const lang = (fenceMatch[1] || '').toLowerCase();
             if (lang === 'mermaid') {
@@ -889,25 +1049,17 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
                 code: 'graph LR\n  A[开始] --> B[结束]'
               });
               const p = state.schema.nodes.paragraph.create();
-              const tr = state.tr.replaceWith(pos, end, [mNode, p]);
+              const nodes = isFirstInListItem ? [state.schema.nodes.paragraph.create(), mNode, p] : [mNode, p];
+              const tr = state.tr.replaceWith(pos, end, nodes);
               view.dispatch(tr.scrollIntoView());
               return true;
             }
             const codeNode = state.schema.nodes.codeBlock.create({ language: lang || null });
-            const p = state.schema.nodes.paragraph.create();
-            const tr = state.tr.replaceWith(pos, end, [codeNode, p]);
-            tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1), 1));
-            view.dispatch(tr.scrollIntoView());
-            return true;
+            return replaceWithBlock(codeNode, true);
           }
 
-          // Pipe-table header: only on plain-text paragraphs
-          const hasNonTextChildren = (() => {
-            let found = false;
-            $from.parent.forEach((ch) => { if (!ch.isText) found = true; });
-            return found;
-          })();
-          const pipeCells = !hasNonTextChildren ? parsePipeTableCells(line) : null;
+          // Pipe-table header: only on plain-text paragraphs (non-text children already rejected above)
+          const pipeCells = parsePipeTableCells(line);
           if (pipeCells && state.schema.nodes.table) {
             const { table, tableRow, tableHeader, tableCell, paragraph } = state.schema.nodes;
             const headerRow = tableRow.create(
