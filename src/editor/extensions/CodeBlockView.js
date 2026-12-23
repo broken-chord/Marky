@@ -211,8 +211,9 @@ export const TyporaCodeBlock = CodeBlockLowlight.extend({
   },
 
   addKeyboardShortcuts() {
+    const parentShortcuts = this.parent?.() || {};
     return {
-      ...this.parent?.(),
+      ...parentShortcuts,
       Tab: () => {
         if (isTreeCodeBlock(this.editor.state)) {
           return applyCodeBlockTransform(this.editor, (t, f, to) => treeIndentSelection(t, f, to, false));
@@ -225,17 +226,17 @@ export const TyporaCodeBlock = CodeBlockLowlight.extend({
         }
         return indentCodeSelection(this.editor, true);
       },
-      Enter: () => {
-        if (isTreeCodeBlock(this.editor.state)) {
-          return applyCodeBlockTransform(this.editor, treeHandleEnter);
+      Enter: (props) => {
+        if (isTreeCodeBlock(this.editor.state) && applyCodeBlockTransform(this.editor, treeHandleEnter)) {
+          return true;
         }
-        return false;
+        return parentShortcuts.Enter ? parentShortcuts.Enter(props) : false;
       },
-      Backspace: () => {
-        if (isTreeCodeBlock(this.editor.state)) {
-          return applyCodeBlockTransform(this.editor, treeHandleBackspace);
+      Backspace: (props) => {
+        if (isTreeCodeBlock(this.editor.state) && applyCodeBlockTransform(this.editor, treeHandleBackspace)) {
+          return true;
         }
-        return false;
+        return parentShortcuts.Backspace ? parentShortcuts.Backspace(props) : false;
       }
     };
   },

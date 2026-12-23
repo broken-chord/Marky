@@ -194,4 +194,53 @@ function pass(label) {
   pass('nested ProseMirror bulletList converts cleanly to branch tree');
 }
 
+// 9. Multi-line selection ending at col 0 of next line does not pull next line into repeated Tab/Shift+Tab
+{
+  const text = 'root\n├── a\n├── b\n└── c';
+  const from = text.indexOf('b');
+  const to = text.indexOf('└── c'); // col 0 of line 3
+  const r1 = treeIndentSelection(text, from, to, false);
+  assert.equal(r1.text, 'root\n├── a\n│   └── b\n└── c');
+  const r2 = treeIndentSelection(r1.text, r1.from, r1.to, true);
+  assert.equal(r2.text, text);
+  pass('selection ending at col 0 of next line stays isolated across Tab then Shift+Tab');
+}
+
+// 10. Pressing Enter at end of a parent with existing children inserts a child instead of stealing children
+{
+  const text = 'root\n├── src\n│   ├── main.js\n│   └── utils.js\n└── docs';
+  const pos = text.indexOf('src') + 3;
+  const r = treeHandleEnter(text, pos, pos);
+  assert.equal(r.text, 'root\n├── src\n│   ├── \n│   ├── main.js\n│   └── utils.js\n└── docs');
+  pass('Enter at end of parent with children inserts a child branch without reparenting subtree');
+}
+
+// 11. Outdenting or deleting a parent keeps its orphaned children as siblings (never reparents a2 under a1!)
+{
+  const text = 'root\n├── a\n│   ├── a1\n│   └── a2\n└── b';
+  const posA = text.indexOf('a');
+  const r = treeIndentSelection(text, posA, posA, true);
+  assert.equal(r.text, 'root\na\n├── a1\n├── a2\n└── b');
+  const deletedParent = 'root\n│   ├── a1\n│   └── a2\n└── b';
+  assert.equal(formatBranchTreeText(deletedParent, 0, deletedParent.length).text, 'root\n├── a1\n├── a2\n└── b');
+  pass('outdenting or deleting parent preserves sibling relationship of children (a1 and a2)');
+}
+
+// 12. listNodeToBranchTree handles // comments, # headers, and embedded newlines cleanly
+{
+  const schema = getSchema([StarterKit]);
+  const listNode = schema.node('bulletList', null, [
+    schema.node('listItem', null, [
+      schema.node('paragraph', null, [schema.text('// API Routes')]),
+      schema.node('bulletList', null, [
+        schema.node('listItem', null, [schema.node('paragraph', null, [schema.text('GET /users')])]),
+        schema.node('listItem', null, [schema.node('paragraph'), schema.node('codeBlock', null, [schema.text('POST\n/login')])])
+      ])
+    ])
+  ]);
+  const tree = listNodeToBranchTree(listNode);
+  assert.equal(tree, '// API Routes\n├── GET /users\n└── POST /login');
+  pass('listNodeToBranchTree handles // prefixes and multiline child blocks safely');
+}
+
 console.log(`ALL ${passed} BRANCH-TREE TESTS PASSED!`);

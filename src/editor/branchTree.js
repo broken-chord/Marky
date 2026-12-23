@@ -74,6 +74,20 @@ function isTopLevelComment(raw) {
  * Parse multi-line text into normalized entries (blank, comment, or tree node with depth >= 0).
  * Supports raw indented lines (2-space, 4-space, tabs), already-formatted box-drawing trees, and mixed edits.
  */
+function normalizeSectionDepths(entries, start, end) {
+  // Stack of { orig, norm } preserves sibling relationships even when a parent line is deleted or outdented
+  const stack = [];
+  for (let k = start; k < end; k++) {
+    const orig = Math.max(0, entries[k].depth);
+    while (stack.length > 0 && stack[stack.length - 1].orig >= orig) {
+      stack.pop();
+    }
+    const norm = stack.length === 0 ? 0 : stack[stack.length - 1].norm + 1;
+    entries[k].depth = norm;
+    stack.push({ orig, norm });
+  }
+}
+
 export function parseTreeEntries(text) {
   const rawLines = String(text ?? '').split('\n');
   const entries = rawLines.map((raw) => {
@@ -123,25 +137,20 @@ export function parseTreeEntries(text) {
       if (plainIndents.length > 0 && plainIndents.every((w) => w % 4 === 0)) {
         unit = 4;
       }
-      let prevDepth = -1;
       for (let k = i; k < j; k++) {
         const e = entries[k];
         if (!e.hadConnector) {
           e.depth = e.rawIndent === 0 ? 0 : Math.max(1, Math.round(e.rawIndent / unit));
         }
-        const maxAllowed = prevDepth < 0 ? 0 : prevDepth + 1;
-        e.depth = Math.max(0, Math.min(e.depth, maxAllowed));
-        prevDepth = e.depth;
       }
+      normalizeSectionDepths(entries, i, j);
     } else {
       // Pure indented outline: resolve relative depths cleanly via indent stack (supports 2-space, 4-space, tabs)
       const stack = [0];
-      let prevDepth = -1;
       for (let k = i; k < j; k++) {
         const e = entries[k];
         const w = e.rawIndent || 0;
         if (k === i && w > 0) {
-          // If first node itself was indented, treat its indent as root level 0
           stack[0] = w;
           e.depth = 0;
         } else if (w > stack[stack.length - 1]) {
@@ -153,10 +162,8 @@ export function parseTreeEntries(text) {
           }
           e.depth = stack.length - 1;
         }
-        const maxAllowed = prevDepth < 0 ? 0 : prevDepth + 1;
-        e.depth = Math.max(0, Math.min(e.depth, maxAllowed));
-        prevDepth = e.depth;
       }
+      normalizeSectionDepths(entries, i, j);
     }
 
     i = j;
@@ -185,13 +192,8 @@ export function renderTreeEntries(entries) {
     let j = i;
     while (j < entries.length && entries[j].kind === 'node') j++;
 
-    // Clamp depths inside section so every child connects cleanly to a real parent
-    let prevDepth = -1;
-    for (let k = i; k < j; k++) {
-      const maxAllowed = prevDepth < 0 ? 0 : prevDepth + 1;
-      entries[k].depth = Math.max(0, Math.min(entries[k].depth, maxAllowed));
-      prevDepth = entries[k].depth;
-    }
+    // Normalize depths inside section via (orig, norm) ancestor stack so siblings never get reparented under first sibling
+    normalizeSectionDepths(entries, i, j);
 
     const hasFutureSiblingAt = (idx, targetDepth) => {
       for (let n = idx + 1; n < j; n++) {
@@ -267,11 +269,21 @@ function mapPositionAfterRender(entries, oldLineStarts, newLines, newPrefixes, o
 export function formatBranchTreeText(text, selFrom = 0, selTo = selFrom) {
   const rawLines = String(text ?? '').split('\n');
   const oldStarts = getLineStarts(rawLines);
+  const startLC = offsetToLineCol(oldStarts, selFrom);
+  const endLC = offsetToLineCol(oldStarts, selTo);
   const entries = parseTreeEntries(text);
   const { lines, prefixes } = renderTreeEntries(entries);
   const nextText = lines.join('\n');
   const from = mapPositionAfterRender(entries, oldStarts, lines, prefixes, selFrom);
-  const to = selTo === selFrom ? from : mapPositionAfterRender(entries, oldStarts, lines, prefixes, selTo);
+  let to;
+  if (selTo === selFrom) {
+    to = from;
+  } else if (endLC.col === 0 && endLC.line > startLC.line) {
+    const newStarts = getLineStarts(lines);
+    to = newStarts[Math.min(endLC.line, newStarts.length - 1)];
+  } else {
+    to = mapPositionAfterRender(entries, oldStarts, lines, prefixes, selTo);
+  }
   return { text: nextText, from, to };
 }
 
@@ -330,7 +342,16 @@ export function treeIndentSelection(text, selFrom, selTo, outdent = false) {
   const { lines, prefixes } = renderTreeEntries(entries);
   const nextText = lines.join('\n');
   const from = mapPositionAfterRender(entries, oldStarts, lines, prefixes, selFrom);
-  const to = selTo === selFrom ? from : mapPositionAfterRender(entries, oldStarts, lines, prefixes, selTo);
+  let to;
+  if (selTo === selFrom) {
+    to = from;
+  } else if (endLC.col === 0 && endLC.line > startLC.line) {
+    // Keep trailing line-start selection boundary at col 0 so repeated Tab/Shift-Tab never pulls in the next line
+    const newStarts = getLineStarts(lines);
+    to = newStarts[Math.min(endLC.line, newStarts.length - 1)];
+  } else {
+    to = mapPositionAfterRender(entries, oldStarts, lines, prefixes, selTo);
+  }
   return { text: nextText, from, to };
 }
 
@@ -371,8 +392,13 @@ export function treeHandleEnter(text, selFrom, selTo) {
   const afterText = cur.text.slice(colInText);
   cur.text = beforeText;
 
-  // Pressing Enter at the end of a non-empty root node starts its first child branch (depth 1)
-  const newDepth = cur.depth === 0 && afterText === '' && beforeText.trim() !== '' ? 1 : cur.depth;
+  // Pressing Enter at the end of a root node OR a parent that already has deeper children inserts a child at cur.depth + 1
+  const nextEntry = entries[line + 1];
+  const hasChildrenBelow = nextEntry && nextEntry.kind === 'node' && nextEntry.depth > cur.depth;
+  const newDepth =
+    afterText === '' && beforeText.trim() !== '' && (cur.depth === 0 || hasChildrenBelow)
+      ? cur.depth + 1
+      : cur.depth;
   const inserted = {
     kind: 'node',
     depth: newDepth,
@@ -421,27 +447,27 @@ export function treeHandleBackspace(text, selFrom, selTo) {
  * Convert a TipTap/ProseMirror bulletList / orderedList / taskList node into a formatted Unicode branch tree string.
  */
 export function listNodeToBranchTree(listNode) {
-  const lines = [];
+  const entries = [];
   const walkList = (node, depth) => {
     node.forEach((item) => {
       let itemText = '';
       item.forEach((child) => {
         if (child.type.name === 'bulletList' || child.type.name === 'orderedList' || child.type.name === 'taskList') {
           if (itemText) {
-            lines.push('  '.repeat(depth) + itemText);
+            entries.push({ kind: 'node', depth, text: itemText, prefixLen: 0, hadConnector: false, raw: '' });
             itemText = '';
           }
           walkList(child, depth + 1);
         } else {
-          const t = child.textContent.trim();
+          const t = child.textContent.replace(/\s*\n\s*/g, ' ').trim();
           if (t) itemText = itemText ? `${itemText} ${t}` : t;
         }
       });
       if (itemText) {
-        lines.push('  '.repeat(depth) + itemText);
+        entries.push({ kind: 'node', depth, text: itemText, prefixLen: 0, hadConnector: false, raw: '' });
       }
     });
   };
   walkList(listNode, 0);
-  return formatBranchTreeText(lines.join('\n')).text;
+  return renderTreeEntries(entries).lines.join('\n');
 }

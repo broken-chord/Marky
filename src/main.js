@@ -1090,7 +1090,9 @@ function openEditorContextMenu(x, y) {
   addItem('插入目录 [TOC]', '', () => executeCommand('insert:toc'));
   addItem('插入表格', 'Ctrl+T', () => executeCommand('insert:table'));
   addItem('插入代码块', 'Ctrl+Shift+K', () => executeCommand('insert:codeBlock'));
-  addItem('插入分支树结构 (```tree)', 'Ctrl+Shift+B', () => executeCommand('format:branchTree'));
+  if (!editor?.isActive('codeBlock')) {
+    addItem('插入分支树结构 (```tree)', 'Ctrl+Shift+B', () => executeCommand('format:branchTree'));
+  }
   addItem('插入公式块 ($$)', 'Ctrl+Shift+M', () => executeCommand('insert:mathBlock'));
   addItem('插入行内公式 ($)', '', () => executeCommand('insert:inlineMath'));
   addItem('插入 Mermaid 图表', '', () => executeCommand('insert:mermaid'));
@@ -2576,7 +2578,7 @@ async function executeCommand(cmd, arg) {
           tr.setSelection(TextSelection.near(tr.doc.resolve(pStart + 1), 1));
           view.dispatch(tr.scrollIntoView());
         } else {
-          const insertPos = $from.after(Math.min(1, $from.depth));
+          const insertPos = $from.depth === 0 ? $from.pos : $from.after(1);
           const tr = state.tr.insert(insertPos, [codeNode, trailingP]);
           tr.setSelection(TextSelection.near(tr.doc.resolve(insertPos + 1), 1));
           view.dispatch(tr.scrollIntoView());
