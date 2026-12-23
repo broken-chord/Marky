@@ -799,6 +799,8 @@ function buildApplicationMenu() {
         { label: '目录 [TOC]', click: () => sendMenuCmd('insert:toc') },
         { label: '插入表格...', accelerator: 'CmdOrCtrl+T', click: () => sendMenuCmd('insert:table') },
         { label: '代码块', accelerator: 'CmdOrCtrl+Shift+K', click: () => sendMenuCmd('insert:codeBlock') },
+        { label: '分支树结构 (格式化 / 插入)', accelerator: 'CmdOrCtrl+Shift+B', click: () => sendMenuCmd('format:branchTree') },
+        { label: '还原分支树为缩进文本', click: () => sendMenuCmd('format:unformatBranchTree') },
         { label: '公式块 (LaTeX)', accelerator: 'CmdOrCtrl+Shift+M', click: () => sendMenuCmd('insert:mathBlock') },
         { label: 'Mermaid 图表', click: () => sendMenuCmd('insert:mermaid') },
         { label: '引用', accelerator: 'CmdOrCtrl+Shift+Q', click: () => sendMenuCmd('block:blockquote') },

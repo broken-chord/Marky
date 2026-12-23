@@ -2,6 +2,13 @@ import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { common, createLowlight } from 'lowlight';
+import {
+  formatBranchTreeText,
+  unformatBranchTreeText,
+  treeIndentSelection,
+  treeHandleEnter,
+  treeHandleBackspace
+} from '../branchTree.js';
 import verilog from 'highlight.js/lib/languages/verilog';
 import vhdl from 'highlight.js/lib/languages/vhdl';
 import matlab from 'highlight.js/lib/languages/matlab';
@@ -30,7 +37,7 @@ lowlight.registerAlias({
 const COMMON_LANGS = [
   'c', 'cpp', 'java', 'python', 'vhdl', 'verilog', 'javascript', 'typescript',
   'html', 'css', 'json', 'sql', 'bash', 'powershell', 'matlab', 'latex',
-  'go', 'rust', 'csharp', 'yaml', 'xml', 'markdown', 'x86asm', 'mermaid'
+  'go', 'rust', 'csharp', 'yaml', 'xml', 'markdown', 'x86asm', 'mermaid', 'tree'
 ];
 
 const COPY_SVG = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/><path fill="currentColor" d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>`;
@@ -73,9 +80,52 @@ function indentCodeSelection(editor, outdent = false) {
   return true;
 }
 
-const PLAIN_CODE_LANGS = new Set(['', 'text', 'plain', 'plaintext', 'txt', 'none', 'raw']);
+const PLAIN_CODE_LANGS = new Set(['', 'text', 'plain', 'plaintext', 'txt', 'none', 'raw', 'tree']);
 const highlightSpanCache = new WeakMap();
 const incrementalLowlightKey = new PluginKey('typoraIncrementalLowlight');
+
+function isTreeCodeBlock(state) {
+  const { $from, $to } = state.selection;
+  if ($from.parent.type.name !== 'codeBlock' || $from.parent !== $to.parent) return false;
+  return String($from.parent.attrs?.language || '').trim().toLowerCase() === 'tree';
+}
+
+function applyCodeBlockTransform(editor, transformFn) {
+  if (!editor) return false;
+  const { state, view } = editor;
+  const { $from, $to, from, to } = state.selection;
+  if ($from.parent.type.name !== 'codeBlock' || $from.parent !== $to.parent) return false;
+
+  const blockStart = $from.start();
+  const blockEnd = $from.end();
+  const fullText = $from.parent.textContent;
+  const relFrom = from - blockStart;
+  const relTo = to - blockStart;
+  const next = transformFn(fullText, relFrom, relTo);
+  if (!next) return false;
+
+  const tr = state.tr;
+  if (next.text !== fullText) {
+    if (next.text.length > 0) {
+      tr.replaceWith(blockStart, blockEnd, state.schema.text(next.text));
+    } else {
+      tr.delete(blockStart, blockEnd);
+    }
+  }
+  const safeFrom = blockStart + Math.max(0, Math.min(next.from, next.text.length));
+  const safeTo = blockStart + Math.max(0, Math.min(next.to, next.text.length));
+  tr.setSelection(TextSelection.create(tr.doc, safeFrom, safeTo));
+  view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
+export function formatActiveCodeBlockAsTree(editor) {
+  return applyCodeBlockTransform(editor, formatBranchTreeText);
+}
+
+export function unformatActiveCodeBlockTree(editor) {
+  return applyCodeBlockTransform(editor, unformatBranchTreeText);
+}
 
 function collectHastSpans(nodes, inheritedClasses = [], out = [], offsetRef = { pos: 0 }) {
   for (const node of nodes || []) {
@@ -163,8 +213,30 @@ export const TyporaCodeBlock = CodeBlockLowlight.extend({
   addKeyboardShortcuts() {
     return {
       ...this.parent?.(),
-      Tab: () => indentCodeSelection(this.editor, false),
-      'Shift-Tab': () => indentCodeSelection(this.editor, true)
+      Tab: () => {
+        if (isTreeCodeBlock(this.editor.state)) {
+          return applyCodeBlockTransform(this.editor, (t, f, to) => treeIndentSelection(t, f, to, false));
+        }
+        return indentCodeSelection(this.editor, false);
+      },
+      'Shift-Tab': () => {
+        if (isTreeCodeBlock(this.editor.state)) {
+          return applyCodeBlockTransform(this.editor, (t, f, to) => treeIndentSelection(t, f, to, true));
+        }
+        return indentCodeSelection(this.editor, true);
+      },
+      Enter: () => {
+        if (isTreeCodeBlock(this.editor.state)) {
+          return applyCodeBlockTransform(this.editor, treeHandleEnter);
+        }
+        return false;
+      },
+      Backspace: () => {
+        if (isTreeCodeBlock(this.editor.state)) {
+          return applyCodeBlockTransform(this.editor, treeHandleBackspace);
+        }
+        return false;
+      }
     };
   },
 

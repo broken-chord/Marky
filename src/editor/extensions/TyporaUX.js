@@ -966,8 +966,9 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
           return false;
         },
 
-        // Tab / Shift+Tab in lists for Typora-style nested indent/outdent
+        // Tab / Shift+Tab in lists for Typora-style nested indent/outdent (never steal Tab from codeBlock!)
         Tab: () => {
+          if (this.editor.state.selection.$from.parent.type.name === 'codeBlock') return false;
           if (this.editor.isActive('listItem')) {
             return this.editor.commands.sinkListItem('listItem');
           }
@@ -977,6 +978,7 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
           return false;
         },
         'Shift-Tab': () => {
+          if (this.editor.state.selection.$from.parent.type.name === 'codeBlock') return false;
           if (this.editor.isActive('listItem')) {
             return this.editor.commands.liftListItem('listItem');
           }

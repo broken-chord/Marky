@@ -14,6 +14,8 @@ import {
 import { createSourceEditor } from './editor/sourceEditor.js';
 import { configureMermaidTheme, waitForPendingMermaidRenders } from './editor/extensions/MermaidBlock.js';
 import { setCurrentDocumentDir } from './editor/extensions/TyporaImage.js';
+import { formatActiveCodeBlockAsTree, unformatActiveCodeBlockTree } from './editor/extensions/CodeBlockView.js';
+import { formatBranchTreeText, listNodeToBranchTree } from './editor/branchTree.js';
 import { buildOutlineTree, createOutlineCollapseState } from './editor/outlineTree.js';
 import { markdownToHtml } from './markdown/parser.js';
 import { docToMarkdown } from './markdown/serializer.js';
@@ -1088,11 +1090,18 @@ function openEditorContextMenu(x, y) {
   addItem('插入目录 [TOC]', '', () => executeCommand('insert:toc'));
   addItem('插入表格', 'Ctrl+T', () => executeCommand('insert:table'));
   addItem('插入代码块', 'Ctrl+Shift+K', () => executeCommand('insert:codeBlock'));
+  addItem('插入分支树结构 (```tree)', 'Ctrl+Shift+B', () => executeCommand('format:branchTree'));
   addItem('插入公式块 ($$)', 'Ctrl+Shift+M', () => executeCommand('insert:mathBlock'));
   addItem('插入行内公式 ($)', '', () => executeCommand('insert:inlineMath'));
   addItem('插入 Mermaid 图表', '', () => executeCommand('insert:mermaid'));
   addItem('插入超链接', 'Ctrl+K', () => executeCommand('insert:link'));
   addItem('插入图片', 'Ctrl+Shift+I', () => executeCommand('insert:image'));
+
+  if (editor?.isActive('codeBlock')) {
+    addDivider();
+    addItem('格式化为分支树', 'Ctrl+Shift+B', () => executeCommand('format:branchTree'));
+    addItem('还原分支树为缩进文本', '', () => executeCommand('format:unformatBranchTree'));
+  }
 
   if (editor?.isActive('table')) {
     addDivider();
@@ -2434,6 +2443,7 @@ async function executeCommand(cmd, arg) {
             <tr><td>加粗 / 斜体 / 下划线 / 代码 / 删除线</td><td>Ctrl+B / I / U / Shift+\` / Alt+Shift+5</td></tr>
             <tr><td>源码输入：代码 / 高亮 / 上标 / 下标</td><td>\`\` 或 \`code\` / ==高亮== / ^上标^ / ~下标~</td></tr>
             <tr><td>插入目录 / 管道建表 / 代码块 / 公式块</td><td>[TOC]回车 / |a|b|回车 / \`\`\`语言回车 / $$回车</td></tr>
+            <tr><td>分支树结构（格式化 / 实时 \`\`\`tree）</td><td>Ctrl+Shift+B / \`\`\`tree回车（Tab降级 / Shift+Tab升级）</td></tr>
             <tr><td>源代码模式 / 侧边栏 / 纯文本粘贴</td><td>Ctrl+/ 、Ctrl+Shift+L 、Ctrl+Shift+V</td></tr>
             <tr><td>查找 / 替换 / 下一个 / 专注 / 打字机</td><td>Ctrl+F / H / F3 / F8 / F9</td></tr>
           </table>
@@ -2494,6 +2504,92 @@ async function executeCommand(cmd, arg) {
       break;
     case 'insert:codeBlock':
       editor.chain().focus().toggleCodeBlock().run();
+      break;
+    case 'format:branchTree': {
+      // 1. Inside a code block: format/re-format indented lines into Unicode branch tree
+      if (editor.isActive('codeBlock')) {
+        if (formatActiveCodeBlockAsTree(editor)) {
+          showStatus('已整理为分支树结构（语言选 tree 后按回车/Tab 可实时自动连线）', 3200);
+        }
+        break;
+      }
+      // 2. Inside a list: convert the outermost list cleanly into a ```tree code block
+      const { state, view } = editor;
+      const { $from, from, to, empty } = state.selection;
+      let outerListDepth = -1;
+      for (let d = 1; d <= $from.depth; d++) {
+        const name = $from.node(d).type.name;
+        if (name === 'bulletList' || name === 'orderedList' || name === 'taskList') {
+          outerListDepth = d;
+          break;
+        }
+      }
+      if (outerListDepth > 0 && !editor.isActive('table')) {
+        const listNode = $from.node(outerListDepth);
+        const treeText = listNodeToBranchTree(listNode);
+        const listStart = $from.before(outerListDepth);
+        const listEnd = $from.after(outerListDepth);
+        const codeNode = state.schema.nodes.codeBlock.create(
+          { language: 'tree' },
+          treeText ? state.schema.text(treeText) : null
+        );
+        const trailingP = state.schema.nodes.paragraph.create();
+        const tr = state.tr.replaceWith(listStart, listEnd, [codeNode, trailingP]);
+        tr.setSelection(TextSelection.near(tr.doc.resolve(listStart + 1), 1));
+        view.dispatch(tr.scrollIntoView());
+        editor.commands.focus();
+        showStatus('已将列表转换为分支树结构', 2800);
+        break;
+      }
+      // 3. Non-empty text selection outside table: convert selected lines to ```tree code block (schema-safe)
+      if (!empty && !editor.isActive('table')) {
+        const rawSel = state.doc.textBetween(from, to, '\n', ' ');
+        const formatted = formatBranchTreeText(rawSel).text;
+        editor
+          .chain()
+          .focus()
+          .insertContent([
+            {
+              type: 'codeBlock',
+              attrs: { language: 'tree' },
+              content: formatted ? [{ type: 'text', text: formatted }] : []
+            },
+            { type: 'paragraph' }
+          ])
+          .run();
+        showStatus('已将选中文本整理为分支树结构', 2800);
+        break;
+      }
+      // 4. Empty cursor on normal block: insert a live ```tree code block deterministically with cursor inside it
+      if (!editor.isActive('table')) {
+        const codeNode = state.schema.nodes.codeBlock.create({ language: 'tree' });
+        const trailingP = state.schema.nodes.paragraph.create();
+        const isEmptyPara = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0;
+        const parentContainer = $from.depth >= 2 ? $from.node($from.depth - 1).type.name : 'doc';
+        const isFirstInListItem =
+          (parentContainer === 'listItem' || parentContainer === 'taskItem') &&
+          $from.index($from.depth - 1) === 0;
+        if (isEmptyPara && !isFirstInListItem) {
+          const pStart = $from.before($from.depth);
+          const pEnd = $from.after($from.depth);
+          const tr = state.tr.replaceWith(pStart, pEnd, [codeNode, trailingP]);
+          tr.setSelection(TextSelection.near(tr.doc.resolve(pStart + 1), 1));
+          view.dispatch(tr.scrollIntoView());
+        } else {
+          const insertPos = $from.after(Math.min(1, $from.depth));
+          const tr = state.tr.insert(insertPos, [codeNode, trailingP]);
+          tr.setSelection(TextSelection.near(tr.doc.resolve(insertPos + 1), 1));
+          view.dispatch(tr.scrollIntoView());
+        }
+        editor.commands.focus();
+        showStatus('已插入实时分支树：输入根节点后回车生成分支，Tab 降级 / Shift+Tab 升级', 4200);
+      }
+      break;
+    }
+    case 'format:unformatBranchTree':
+      if (editor.isActive('codeBlock') && unformatActiveCodeBlockTree(editor)) {
+        showStatus('已还原为纯缩进文本', 2200);
+      }
       break;
     case 'insert:mathBlock':
       editor.chain().focus().insertContent([{ type: 'blockMath', attrs: { latex: '' } }, { type: 'paragraph' }]).run();
