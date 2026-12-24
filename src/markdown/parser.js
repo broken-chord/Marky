@@ -40,14 +40,27 @@ function typoraMathPlugin(md) {
     if (!firstLine.startsWith('$$')) return false;
 
     if (firstLine.length > 4 && firstLine.endsWith('$$')) {
-      if (silent) return true;
-      const content = firstLine.slice(2, -2).trim();
-      const token = state.push('math_block', 'div', 0);
-      token.block = true;
-      token.content = content;
-      token.map = [startLine, startLine + 1];
-      state.line = startLine + 1;
-      return true;
+      const inner = firstLine.slice(2, -2);
+      // Do not swallow lines containing multiple $$...$$ expressions (e.g. `$$a$$ + $$b$$`) into one blockMath
+      let hasInnerDoubleDollar = false;
+      for (let i = 0; i < inner.length - 1; i++) {
+        if (inner.charCodeAt(i) === 0x5c /* \ */) { i++; continue; }
+        if (inner.charCodeAt(i) === 0x24 && inner.charCodeAt(i + 1) === 0x24) {
+          hasInnerDoubleDollar = true;
+          break;
+        }
+      }
+      const content = inner.trim();
+      if (!hasInnerDoubleDollar && content) {
+        if (silent) return true;
+        const token = state.push('math_block', 'div', 0);
+        token.block = true;
+        token.content = content;
+        token.map = [startLine, startLine + 1];
+        state.line = startLine + 1;
+        return true;
+      }
+      return false;
     }
 
     if (firstLine !== '$$') return false;
@@ -82,12 +95,42 @@ function typoraMathPlugin(md) {
     return true;
   }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
 
-  // Inline math: supports both $x^2$ and Typora spaced compatible mode $ \color{red}{...} $
+  // Inline math: supports $x^2$, Typora spaced $ \color{red}{...} $, and inline $$...$$ (e.g. mid-sentence or table cells)
   md.inline.ruler.after('escape', 'math_inline', (state, silent) => {
     const src = state.src;
     const pos = state.pos;
     if (src.charCodeAt(pos) !== 0x24 /* $ */) return false;
-    if (src.charCodeAt(pos + 1) === 0x24) return false;
+
+    // Inline double-dollar math: $$...$$
+    if (src.charCodeAt(pos + 1) === 0x24) {
+      let match = pos + 2;
+      while (match + 1 < state.posMax) {
+        const ch = src.charCodeAt(match);
+        if (ch === 0x5c /* \ */) {
+          match += 2;
+          continue;
+        }
+        if (ch === 0x0a /* \n */) {
+          return false;
+        }
+        if (ch === 0x24 && src.charCodeAt(match + 1) === 0x24) {
+          break;
+        }
+        match++;
+      }
+      if (match + 1 >= state.posMax || src.charCodeAt(match) !== 0x24 || src.charCodeAt(match + 1) !== 0x24) {
+        return false;
+      }
+      const rawInner = src.slice(pos + 2, match);
+      if (!rawInner || !rawInner.trim()) return false;
+      if (!silent) {
+        const token = state.push('math_inline', 'span', 0);
+        token.content = rawInner.trim();
+        token.meta = { spaced: false };
+      }
+      state.pos = match + 2;
+      return true;
+    }
 
     let match = pos + 1;
     while (match < state.posMax) {

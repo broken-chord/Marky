@@ -9,7 +9,7 @@
     "build:renderer": "vite build",
     "start": "electron .",
     "pack": "vite build && node scripts/package-win.mjs",
-    "test": "node scripts/test-audit-suite.mjs && node scripts/test-inputrules.mjs && node scripts/test-backtick-ux.mjs && node scripts/test-branch-tree.mjs && node scripts/test-roundtrip.mjs"
+    "test": "node scripts/test-audit-suite.mjs && node scripts/test-inputrules.mjs && node scripts/test-backtick-ux.mjs && node scripts/test-branch-tree.mjs && node scripts/test-math-ux.mjs && node scripts/test-roundtrip.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",

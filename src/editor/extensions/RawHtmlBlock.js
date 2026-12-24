@@ -307,6 +307,9 @@ export const RawHtmlBlock = Node.create({
         stopEvent(event) {
           return isEditing || wrapper.contains(event.target);
         },
+        ignoreMutation() {
+          return true;
+        },
         destroy() {
           if (outsideListenerActive) {
             document.removeEventListener('mousedown', onOutsideClick, true);

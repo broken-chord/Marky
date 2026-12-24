@@ -29,16 +29,47 @@ export const BlockMath = Node.create({
 
   addInputRules() {
     return [
+      // Single-line standalone $$...$$ immediately renders as a BlockMath node
       new InputRule({
-        find: /^\$\$\s$/,
-        handler: ({ state, range }) => {
+        find: /^\s*\$\$((?:\\.|[^$\\\n])+?)\$\$$/,
+        handler: ({ state, range, match }) => {
+          const rawInner = match[1] || '';
+          const latex = rawInner.trim();
+          if (!latex || rawInner.includes('%leaf%')) return null;
+          if (range.from < 0 || range.to > state.doc.content.size || range.from > range.to) return null;
           const $from = state.doc.resolve(range.from);
+          const $to = state.doc.resolve(range.to);
+          if (!$from.sameParent($to) || $from.parent.type.name !== 'paragraph') return null;
+          // Only convert to BlockMath when $$...$$ is the sole content of the paragraph
+          if (range.from !== $from.start() || range.to !== $from.end()) return null;
+          if (state.doc.textBetween(range.from, range.to, '\n', '\ufffc').includes('\ufffc')) return null;
+          const codeType = state.schema.marks.code;
+          if (codeType && state.doc.rangeHasMark(range.from, range.to, codeType)) return null;
           for (let d = $from.depth; d > 0; d--) {
             const n = $from.node(d).type.name;
             if (n === 'tableCell' || n === 'tableHeader') return null;
           }
-          const node = this.type.create({ latex: '' });
-          state.tr.replaceRangeWith(range.from - 1, range.to, node);
+
+          const blockStart = $from.before($from.depth);
+          const blockEnd = $from.after($from.depth);
+          const parentContainer = $from.depth >= 2 ? $from.node($from.depth - 1).type.name : 'doc';
+          const isFirstInListItem =
+            (parentContainer === 'listItem' || parentContainer === 'taskItem') &&
+            $from.index($from.depth - 1) === 0;
+
+          const mathNode = this.type.create({ latex });
+          const pType = state.schema.nodes.paragraph;
+          const trailP = pType.create();
+          if (isFirstInListItem) {
+            const leadP = pType.create();
+            state.tr.replaceWith(blockStart, blockEnd, [leadP, mathNode, trailP]);
+            const targetPos = blockStart + leadP.nodeSize + mathNode.nodeSize + 1;
+            state.tr.setSelection(TextSelection.near(state.tr.doc.resolve(Math.min(targetPos, state.tr.doc.content.size)), 1));
+          } else {
+            state.tr.replaceWith(blockStart, blockEnd, [mathNode, trailP]);
+            const targetPos = blockStart + mathNode.nodeSize + 1;
+            state.tr.setSelection(TextSelection.near(state.tr.doc.resolve(Math.min(targetPos, state.tr.doc.content.size)), 1));
+          }
         }
       })
     ];
@@ -50,6 +81,7 @@ export const BlockMath = Node.create({
       let isEditing = !node.attrs.latex && editor.isFocused;
       let lastRenderedLatex = null;
       let outsideListenerActive = false;
+      let focusRafId = null;
 
       const wrapper = document.createElement('div');
       wrapper.className = 'block-math-node';
@@ -101,15 +133,37 @@ export const BlockMath = Node.create({
         }
       };
 
-      const syncView = () => {
+      const focusTextarea = (placeCaretAtEnd = false) => {
+        if (!isEditing) return;
+        autoResize();
+        const wasFocused = document.activeElement === textarea;
+        textarea.focus({ preventScroll: true });
+        if (placeCaretAtEnd && !wasFocused) {
+          const len = textarea.value.length;
+          try {
+            textarea.setSelectionRange(len, len);
+          } catch {}
+        }
+      };
+
+      const syncView = (placeCaretAtEnd = false) => {
         editorBox.classList.toggle('hidden', !isEditing);
         wrapper.classList.toggle('is-editing', isEditing);
-        textarea.value = currentNode.attrs.latex || '';
+        if (document.activeElement !== textarea) {
+          textarea.value = currentNode.attrs.latex || '';
+        }
         renderPreview(currentNode.attrs.latex);
+        if (focusRafId !== null) {
+          cancelAnimationFrame(focusRafId);
+          focusRafId = null;
+        }
         if (isEditing) {
-          requestAnimationFrame(() => {
-            autoResize();
-            textarea.focus();
+          if (textarea.isConnected) {
+            focusTextarea(placeCaretAtEnd);
+          }
+          focusRafId = requestAnimationFrame(() => {
+            focusRafId = null;
+            focusTextarea(placeCaretAtEnd);
           });
         }
       };
@@ -131,6 +185,14 @@ export const BlockMath = Node.create({
         commitLatex(textarea.value);
       });
 
+      // Clicking padding or $$ header/footer inside editorBox keeps focus on textarea
+      editorBox.addEventListener('mousedown', (e) => {
+        if (e.target !== textarea) {
+          e.preventDefault();
+          textarea.focus({ preventScroll: true });
+        }
+      });
+
       const onOutsideClick = (e) => {
         if (isEditing && !wrapper.contains(e.target)) {
           setEditing(false);
@@ -138,7 +200,9 @@ export const BlockMath = Node.create({
       };
 
       const setEditing = (next) => {
-        isEditing = Boolean(next);
+        const nextEditing = Boolean(next);
+        const entering = nextEditing && !isEditing;
+        isEditing = nextEditing;
         if (isEditing && !outsideListenerActive) {
           document.addEventListener('mousedown', onOutsideClick, true);
           outsideListenerActive = true;
@@ -146,7 +210,7 @@ export const BlockMath = Node.create({
           document.removeEventListener('mousedown', onOutsideClick, true);
           outsideListenerActive = false;
         }
-        syncView();
+        syncView(entering || nextEditing);
       };
 
       textarea.addEventListener('keydown', (e) => {
@@ -157,8 +221,15 @@ export const BlockMath = Node.create({
           const pos = typeof getPos === 'function' ? getPos() : null;
           if (pos !== null && pos !== undefined) {
             const after = Math.min(pos + currentNode.nodeSize, editor.state.doc.content.size);
-            const sel = TextSelection.near(editor.state.doc.resolve(after), 1);
-            editor.view.dispatch(editor.state.tr.setSelection(sel));
+            let tr = editor.state.tr;
+            if (after >= editor.state.doc.content.size) {
+              const p = editor.schema.nodes.paragraph.create();
+              tr = tr.insert(after, p);
+              tr = tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1), 1));
+            } else {
+              tr = tr.setSelection(TextSelection.near(tr.doc.resolve(after), 1));
+            }
+            editor.view.dispatch(tr);
             editor.commands.focus();
           }
         } else if (e.key === 'Tab') {
@@ -170,6 +241,11 @@ export const BlockMath = Node.create({
           renderPreview(textarea.value);
           commitLatex(textarea.value);
         }
+      });
+
+      preview.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
       });
 
       preview.addEventListener('click', (e) => {
@@ -194,7 +270,15 @@ export const BlockMath = Node.create({
         stopEvent(event) {
           return wrapper.contains(event.target);
         },
+        ignoreMutation() {
+          return true;
+        },
         destroy() {
+          isEditing = false;
+          if (focusRafId !== null) {
+            cancelAnimationFrame(focusRafId);
+            focusRafId = null;
+          }
           if (outsideListenerActive) {
             document.removeEventListener('mousedown', onOutsideClick, true);
             outsideListenerActive = false;

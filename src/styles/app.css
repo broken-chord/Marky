@@ -1044,6 +1044,12 @@ body[data-theme="night"] .typora-editor-body [style*="color"] mark {
   border-radius: 6px;
   box-shadow: var(--popover-shadow);
   min-width: 280px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.math-inline-popover:focus-within {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 18%, transparent), var(--popover-shadow);
 }
 
 .math-delim {
@@ -1059,6 +1065,10 @@ body[data-theme="night"] .typora-editor-body [style*="color"] mark {
   outline: none;
   background: transparent;
   color: var(--text-color);
+  caret-color: var(--text-color) !important;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
   font-family: var(--font-mono);
   font-size: 13.5px;
   min-width: 220px;
@@ -1075,6 +1085,13 @@ body[data-theme="night"] .typora-editor-body [style*="color"] mark {
   border-radius: 4px;
   padding: 8px 12px;
   margin-bottom: 8px;
+  cursor: text;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.block-math-editor:focus-within {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 16%, transparent);
 }
 
 .block-math-textarea {
@@ -1084,10 +1101,35 @@ body[data-theme="night"] .typora-editor-body [style*="color"] mark {
   resize: none;
   background: transparent;
   color: var(--text-color);
+  caret-color: var(--text-color) !important;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
   font-family: var(--font-mono);
   font-size: 13.5px;
   line-height: 1.55;
   padding: 4px 0;
+}
+
+/* Override ProseMirror's .ProseMirror-hideselection (caret-color: transparent & transparent ::selection)
+   which otherwise inherits into NodeView textareas whenever an atom block is selected */
+.ProseMirror-hideselection .block-math-textarea,
+.ProseMirror-hideselection .mermaid-textarea,
+.ProseMirror-hideselection .raw-html-editor textarea {
+  caret-color: var(--text-color) !important;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ProseMirror-hideselection .block-math-textarea::selection,
+.ProseMirror-hideselection .mermaid-textarea::selection,
+.ProseMirror-hideselection .raw-html-editor textarea::selection,
+.block-math-textarea::selection,
+.mermaid-textarea::selection,
+.raw-html-editor textarea::selection,
+.math-inline-input::selection {
+  background: var(--selection-bg) !important;
+  color: var(--text-color);
 }
 
 .block-math-delim-row {
@@ -1155,6 +1197,10 @@ body[data-theme="night"] .typora-editor-body [style*="color"] mark {
   resize: none;
   background: transparent;
   color: var(--text-color);
+  caret-color: var(--text-color) !important;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.5;

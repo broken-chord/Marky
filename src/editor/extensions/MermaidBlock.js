@@ -269,6 +269,9 @@ export const MermaidBlock = Node.create({
         stopEvent(event) {
           return wrapper.contains(event.target);
         },
+        ignoreMutation() {
+          return true;
+        },
         destroy() {
           destroyed = true;
           clearScheduledRender();

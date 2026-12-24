@@ -42,12 +42,60 @@ export const InlineMath = Node.create({
 
   addInputRules() {
     return [
+      // Inline $$...$$ (mid-sentence or inside tables; standalone non-table paragraphs are handled by BlockMath)
       new InputRule({
-        find: /(?:^|[^\\$])\$([^$\n]+?)\$$/,
+        find: /(?:^|[^\\$])\$\$((?:\\.|[^$\\\n])+?)\$\$$/,
         handler: ({ state, range, match }) => {
           const full = match[0];
           const inner = match[1];
-          if (!inner || !inner.trim()) return null;
+          if (!inner || !inner.trim() || full.includes('%leaf%')) return null;
+
+          const startOffset = full.startsWith('$$') ? 0 : 1;
+          const from = range.from + startOffset;
+          const to = range.to;
+          if (from < 0 || to > state.doc.content.size || from >= to) return null;
+
+          const $from = state.doc.resolve(from);
+          const $to = state.doc.resolve(to);
+          if (!$from.sameParent($to)) return null;
+          if (state.doc.textBetween(from, to, '\n', '\ufffc').includes('\ufffc')) return null;
+
+          const codeType = state.schema.marks.code;
+          if (codeType && state.doc.rangeHasMark(from, to, codeType)) return null;
+
+          let inTable = false;
+          for (let d = $from.depth; d > 0; d--) {
+            const n = $from.node(d).type.name;
+            if (n === 'tableCell' || n === 'tableHeader') {
+              inTable = true;
+              break;
+            }
+          }
+          // Yield standalone paragraph $$...$$ outside tables to BlockMath
+          if (
+            !inTable &&
+            $from.parent.type.name === 'paragraph' &&
+            range.to === $from.end() &&
+            state.doc.textBetween($from.start(), from, '\n', '\ufffc').trim() === '' &&
+            !state.doc.textBetween($from.start(), to, '\n', '\ufffc').includes('\ufffc')
+          ) {
+            return null;
+          }
+
+          const node = this.type.create({
+            latex: inner.trim(),
+            spaced: false
+          });
+          state.tr.replaceWith(from, to, node);
+        }
+      }),
+      // Standard single-dollar inline math: $x^2$ and Typora spaced $ x^2 $
+      new InputRule({
+        find: /(?:^|[^\\$])\$((?:\\.|[^$\\\n])+?)\$$/,
+        handler: ({ state, range, match }) => {
+          const full = match[0];
+          const inner = match[1];
+          if (!inner || !inner.trim() || full.includes('%leaf%')) return null;
           // Avoid currency false-positives like `$5,$` or `$100 and $`
           if (/^\d[\d.,\s]*[,，;；]$/.test(inner.trim())) return null;
           const startsSpace = /^\s/.test(inner);
@@ -57,6 +105,16 @@ export const InlineMath = Node.create({
           const startOffset = full.startsWith('$') ? 0 : 1;
           const from = range.from + startOffset;
           const to = range.to;
+          if (from < 0 || to > state.doc.content.size || from >= to) return null;
+
+          const $from = state.doc.resolve(from);
+          const $to = state.doc.resolve(to);
+          if (!$from.sameParent($to)) return null;
+          if (state.doc.textBetween(from, to, '\n', '\ufffc').includes('\ufffc')) return null;
+
+          const codeType = state.schema.marks.code;
+          if (codeType && state.doc.rangeHasMark(from, to, codeType)) return null;
+
           const node = this.type.create({
             latex: inner.trim(),
             spaced: startsSpace && endsSpace
@@ -213,6 +271,9 @@ export const InlineMath = Node.create({
         },
         stopEvent(event) {
           return event.type === 'click' || event.type === 'mousedown';
+        },
+        ignoreMutation() {
+          return true;
         },
         destroy() {
           if (openRafId !== null) {

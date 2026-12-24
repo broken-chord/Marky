@@ -199,9 +199,10 @@ function makeCjkMarkRule({ find, markName, openLen, closeLen, getAttributes }) {
       const innerEnd = innerStart + inner.length;
       const matchEnd = range.to;
 
-      // Never trigger inline formatting rules inside inline code spans
+      // Never trigger inline formatting rules inside inline code spans or unclosed $ / $$ math source
       const codeType = state.schema.marks.code;
       if (codeType && state.doc.rangeHasMark(matchStart, matchEnd, codeType)) return null;
+      if (isInsideUnclosedMath(state, matchStart)) return null;
 
       const attrs = typeof getAttributes === 'function' ? getAttributes(match) : undefined;
       const mark = markType.create(attrs);
@@ -320,6 +321,223 @@ function isInTableNode($pos) {
   return false;
 }
 
+function findUnescapedDoubleDollar(str, fromIndex = 0) {
+  for (let i = fromIndex; i < str.length - 1; i++) {
+    if (str.charCodeAt(i) === 0x5c /* \ */) {
+      i++;
+      continue;
+    }
+    if (str.charCodeAt(i) === 0x24 && str.charCodeAt(i + 1) === 0x24) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// Parse a single-line plain-text string for inline $...$ and $$...$$ math segments (currency-safe & backtick-safe)
+export function parseInlineMathSegments(line) {
+  if (!line || line.includes('\n') || !line.includes('$')) return null;
+  const parts = [];
+  let textStart = 0;
+  let i = 0;
+  let foundMath = false;
+
+  while (i < line.length) {
+    if (line.charCodeAt(i) === 0x5c /* \ */) {
+      i += 2;
+      continue;
+    }
+    // Skip inline code backtick spans (`...`, ``...``) untouched
+    if (line.charCodeAt(i) === 0x60 /* ` */) {
+      let openEnd = i + 1;
+      while (openEnd < line.length && line.charCodeAt(openEnd) === 0x60) openEnd++;
+      const tickCount = openEnd - i;
+      let j = openEnd;
+      let closed = false;
+      while (j < line.length) {
+        if (line.charCodeAt(j) === 0x60) {
+          const runStart = j;
+          while (j < line.length && line.charCodeAt(j) === 0x60) j++;
+          if (j - runStart === tickCount) {
+            i = j;
+            closed = true;
+            break;
+          }
+        } else {
+          j++;
+        }
+      }
+      if (!closed) i = openEnd;
+      continue;
+    }
+    if (line.charCodeAt(i) !== 0x24 /* $ */) {
+      i++;
+      continue;
+    }
+
+    // Inline $$...$$
+    if (line.charCodeAt(i + 1) === 0x24) {
+      const closeIdx = findUnescapedDoubleDollar(line, i + 2);
+      if (closeIdx > i + 2) {
+        const inner = line.slice(i + 2, closeIdx).trim();
+        if (inner) {
+          if (i > textStart) parts.push({ type: 'text', text: line.slice(textStart, i) });
+          parts.push({ type: 'inlineMath', latex: inner, spaced: false });
+          foundMath = true;
+          i = closeIdx + 2;
+          textStart = i;
+          continue;
+        }
+      }
+      i += 2;
+      continue;
+    }
+
+    // Inline $...$
+    let closeIdx = i + 1;
+    while (closeIdx < line.length) {
+      const ch = line.charCodeAt(closeIdx);
+      if (ch === 0x5c /* \ */) {
+        closeIdx += 2;
+        continue;
+      }
+      if (ch === 0x24 /* $ */) break;
+      closeIdx++;
+    }
+    if (closeIdx < line.length && line.charCodeAt(closeIdx) === 0x24) {
+      const rawInner = line.slice(i + 1, closeIdx);
+      const startsSpace = /^\s/.test(rawInner);
+      const endsSpace = /\s$/.test(rawInner);
+      const nextChar = line.charAt(closeIdx + 1);
+      const isCurrency =
+        /^\d[\d.,\s]*[,，;；]$/.test(rawInner.trim()) ||
+        (!startsSpace && /^\d/.test(rawInner) && /\d/.test(nextChar));
+      if (rawInner.trim() && startsSpace === endsSpace && !isCurrency) {
+        if (i > textStart) parts.push({ type: 'text', text: line.slice(textStart, i) });
+        parts.push({ type: 'inlineMath', latex: rawInner.trim(), spaced: startsSpace && endsSpace });
+        foundMath = true;
+        i = closeIdx + 1;
+        textStart = i;
+        continue;
+      }
+    }
+    i++;
+  }
+
+  if (!foundMath) return null;
+  if (textStart < line.length) parts.push({ type: 'text', text: line.slice(textStart) });
+  return parts;
+}
+
+export function extractStandaloneBlockMath(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed.startsWith('$$') || !trimmed.endsWith('$$') || trimmed.length <= 4) return null;
+
+  // Multi-line $$\n...\n$$
+  const multi = trimmed.match(/^\$\$[ \t]*\r?\n([\s\S]+?)\r?\n[ \t]*\$\$$/);
+  if (multi) {
+    const inner = multi[1].trim();
+    if (!inner || /^\s*\$\$\s*$/m.test(inner)) return null;
+    return { latex: inner, multiline: true };
+  }
+
+  // Single-line $$...$$
+  if (!trimmed.includes('\n') && !trimmed.includes('\r')) {
+    const inner = trimmed.slice(2, -2);
+    if (findUnescapedDoubleDollar(inner) === -1 && inner.trim()) {
+      return { latex: inner.trim(), multiline: false };
+    }
+  }
+  return null;
+}
+
+function isCurrencyTail(tail) {
+  // Recognize currency prose like `$50，...`, `($50) ...`, `$100元...`, `$100 买了 ...`
+  // while still protecting math like `$1 + 2^3 + 4^5$` or `$2x^2+3x^3$`
+  if (/^\d[\d.,]*[,，。；;：:！？!?）)\]元刀块/]/.test(tail)) return true;
+  if (/^\d[\d.,]*\s+(?![+\-*/=<>^\\_({[])/.test(tail)) return true;
+  return false;
+}
+
+// Detect if cursor/pos sits inside an unclosed `$` or `$$` LaTeX span in the current textblock,
+// so typing `^`, `~`, `*`, `_`, `=` inside raw formula source like `$$x^2+y^2$$` is never mangled into marks.
+export function isInsideUnclosedMath(state, pos) {
+  if (pos < 0 || pos > state.doc.content.size) return false;
+  const $pos = state.doc.resolve(pos);
+  const parent = $pos.parent;
+  if (!parent.isTextblock || parent.type.name === 'codeBlock') return false;
+  const codeType = state.schema.marks.code;
+  const targetOffset = $pos.parentOffset;
+
+  // Collect plain non-code text up to targetOffset, resetting math state across hardBreak / inline atoms
+  let mode = null; // null | 'single' | 'double'
+  let singleOpenTail = '';
+  let off = 0;
+
+  const scanText = (str) => {
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === '\\') {
+        if (mode === 'single') singleOpenTail += str.slice(i, i + 2);
+        i++;
+        continue;
+      }
+      if (ch === '$' && str[i + 1] === '$') {
+        if (mode === 'double') {
+          mode = null;
+        } else if (mode === null) {
+          mode = 'double';
+        } else if (isCurrencyTail(singleOpenTail)) {
+          // Preceding single `$` was currency (e.g. `成本 $100，公式 $$x^2+y^2$$`), so `$$` opens block/double math!
+          mode = 'double';
+          singleOpenTail = '';
+        } else {
+          // Single-dollar math was open and we hit $$ -> close single
+          mode = null;
+          singleOpenTail = '';
+        }
+        i++;
+        continue;
+      }
+      if (ch === '$') {
+        if (mode === 'single') {
+          mode = null;
+          singleOpenTail = '';
+        } else if (mode === null) {
+          mode = 'single';
+          singleOpenTail = '';
+        }
+        continue;
+      }
+      if (mode === 'single') singleOpenTail += ch;
+    }
+  };
+
+  parent.forEach((child) => {
+    const cStart = off;
+    const cEnd = off + child.nodeSize;
+    if (cStart < targetOffset) {
+      if (!child.isText) {
+        if (child.type.name === 'hardBreak') {
+          mode = null;
+          singleOpenTail = '';
+        }
+      } else if (!(codeType && child.marks.some((m) => m.type === codeType))) {
+        const sliceLen = Math.min(child.text.length, targetOffset - cStart);
+        scanText(child.text.slice(0, sliceLen));
+      }
+    }
+    off = cEnd;
+  });
+
+  if (mode === 'double') return true;
+  if (mode === 'single') {
+    if (isCurrencyTail(singleOpenTail)) return false;
+    return true;
+  }
+  return false;
+}
+
 export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
   return Extension.create({
     name: 'typoraUX',
@@ -391,7 +609,7 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
               );
 
               // Symmetric empty-pair & bilateral wrap triggers for == (highlight), ** (bold), ~~ (strike), ^ (superscript)
-              if (!inInlineCode && from === to && (text === '=' || text === '*' || text === '~' || text === '^')) {
+              if (!inInlineCode && from === to && (text === '=' || text === '*' || text === '~' || text === '^') && !isInsideUnclosedMath(state, from)) {
                 const pairConfig = {
                   '=': { markName: 'highlight', delim: '==', emptyBefore: '===', delimLen: 2 },
                   '*': { markName: 'bold', delim: '**', emptyBefore: '***', delimLen: 2 },
@@ -484,8 +702,77 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
                 }
               }
 
+              if (text === '$' && !inInlineCode && from === to) {
+                const parentStart = $from.start();
+                const parentEnd = $from.end();
+                const textBefore = state.doc.textBetween(parentStart, from, '\n', '\ufffc');
+                const textAfter = state.doc.textBetween(from, parentEnd, '\n', '\ufffc');
+
+                // Bilateral left-side wrap: user already has `formula$$` after cursor, then types opening `$$` at front.
+                // Guard: never hijack a CLOSING `$$` when an unclosed `$$` already precedes the cursor!
+                if (
+                  textBefore.endsWith('$') &&
+                  !textBefore.endsWith('$$') &&
+                  !textBefore.endsWith('\\$') &&
+                  !isInsideUnclosedMath(state, from - 1)
+                ) {
+                  const closeIdx = findUnescapedDoubleDollar(textAfter);
+                  if (closeIdx > 0) {
+                    const innerSlice = textAfter.slice(0, closeIdx);
+                    const hasCodeInRange =
+                      codeMarkType && state.doc.rangeHasMark(from - 1, from + closeIdx + 2, codeMarkType);
+                    if (!hasCodeInRange && !innerSlice.includes('\n') && !innerSlice.includes('\ufffc') && innerSlice.trim()) {
+                      const latex = innerSlice.trim();
+                      const beforeOpening = textBefore.slice(0, -1);
+                      const afterClosing = textAfter.slice(closeIdx + 2);
+                      const wholePara =
+                        $from.parent.type.name === 'paragraph' &&
+                        !isInTableNode($from) &&
+                        beforeOpening.trim() === '' &&
+                        afterClosing.trim() === '' &&
+                        !beforeOpening.includes('\ufffc') &&
+                        !afterClosing.includes('\ufffc');
+
+                      if (wholePara && state.schema.nodes.blockMath) {
+                        const blockStart = $from.before($from.depth);
+                        const blockEnd = $from.after($from.depth);
+                        const parentContainer = $from.depth >= 2 ? $from.node($from.depth - 1).type.name : 'doc';
+                        const isFirstInListItem =
+                          (parentContainer === 'listItem' || parentContainer === 'taskItem') &&
+                          $from.index($from.depth - 1) === 0;
+                        const mathNode = state.schema.nodes.blockMath.create({ latex });
+                        const pType = state.schema.nodes.paragraph;
+                        const trailP = pType.create();
+                        const tr = state.tr;
+                        if (isFirstInListItem) {
+                          const leadP = pType.create();
+                          tr.replaceWith(blockStart, blockEnd, [leadP, mathNode, trailP]);
+                          const targetPos = blockStart + leadP.nodeSize + mathNode.nodeSize + 1;
+                          tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)), 1));
+                        } else {
+                          tr.replaceWith(blockStart, blockEnd, [mathNode, trailP]);
+                          const targetPos = blockStart + mathNode.nodeSize + 1;
+                          tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)), 1));
+                        }
+                        view.dispatch(tr.scrollIntoView());
+                        return true;
+                      }
+
+                      if (state.schema.nodes.inlineMath) {
+                        const node = state.schema.nodes.inlineMath.create({ latex, spaced: false });
+                        const tr = state.tr.replaceWith(from - 1, from + closeIdx + 2, node);
+                        tr.setSelection(TextSelection.create(tr.doc, from));
+                        view.dispatch(tr);
+                        return true;
+                      }
+                    }
+                  }
+                }
+              }
+
               if (text !== '`') return false;
               if (!codeMarkType) return false;
+              if (!inInlineCode && isInsideUnclosedMath(state, from)) return false;
 
               // Case 1: Non-empty selection -> wrap selected text in inline code
               if (from !== to) {
@@ -620,6 +907,102 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
               }
 
               return false;
+            },
+            // Auto-render pasted raw LaTeX formula source ($$...$$, $$\n...\n$$, and single-line $...$)
+            handlePaste(view, event) {
+              const dt = event.clipboardData;
+              if (!dt) return false;
+              const items = dt.items;
+              if (items) {
+                for (const item of items) {
+                  if (item.type && item.type.startsWith('image/')) return false;
+                }
+              }
+              const plain = dt.getData('text/plain');
+              if (!plain || !plain.includes('$')) return false;
+              const html = dt.getData('text/html') || '';
+              if (html && /(?:data-type=|<img\b|<table\b|<a\b|<pre\b|<code\b|<ul\b|<ol\b|<h[1-6]\b|<blockquote\b|<strong\b|<em\b|<mark\b)/i.test(html)) {
+                return false;
+              }
+
+              const { state } = view;
+              if (!(state.selection instanceof TextSelection)) return false;
+              const { $from, $to, from, to } = state.selection;
+              if ($from.parent.type.name === 'codeBlock' || $to.parent.type.name === 'codeBlock') return false;
+              const codeMarkType = state.schema.marks.code;
+              if (codeMarkType) {
+                const inCode = state.storedMarks
+                  ? state.storedMarks.some((m) => m.type === codeMarkType)
+                  : (from < to
+                      ? state.doc.rangeHasMark(from, to, codeMarkType)
+                      : !!$from.nodeBefore?.isText && $from.nodeBefore.marks.some((m) => m.type === codeMarkType));
+                if (inCode) return false;
+              }
+
+              const standalone = extractStandaloneBlockMath(plain);
+              if (standalone) {
+                const inTable = isInTableNode($from);
+                const sameParagraph = $from.sameParent($to) && $from.parent.type.name === 'paragraph';
+                const beforeText = sameParagraph ? state.doc.textBetween($from.start(), from, '\n', '\ufffc') : null;
+                const afterText = sameParagraph ? state.doc.textBetween(to, $from.end(), '\n', '\ufffc') : null;
+                const replacesWholeParagraph =
+                  sameParagraph &&
+                  !inTable &&
+                  beforeText.trim() === '' &&
+                  afterText.trim() === '' &&
+                  !beforeText.includes('\ufffc') &&
+                  !afterText.includes('\ufffc');
+
+                if (replacesWholeParagraph && state.schema.nodes.blockMath) {
+                  const blockStart = $from.before($from.depth);
+                  const blockEnd = $from.after($from.depth);
+                  const parentContainer = $from.depth >= 2 ? $from.node($from.depth - 1).type.name : 'doc';
+                  const isFirstInListItem =
+                    (parentContainer === 'listItem' || parentContainer === 'taskItem') &&
+                    $from.index($from.depth - 1) === 0;
+                  const mathNode = state.schema.nodes.blockMath.create({ latex: standalone.latex });
+                  const pType = state.schema.nodes.paragraph;
+                  const trailP = pType.create();
+                  const tr = state.tr;
+                  if (isFirstInListItem) {
+                    const leadP = pType.create();
+                    tr.replaceWith(blockStart, blockEnd, [leadP, mathNode, trailP]);
+                    const targetPos = blockStart + leadP.nodeSize + mathNode.nodeSize + 1;
+                    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)), 1));
+                  } else {
+                    tr.replaceWith(blockStart, blockEnd, [mathNode, trailP]);
+                    const targetPos = blockStart + mathNode.nodeSize + 1;
+                    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(targetPos, tr.doc.content.size)), 1));
+                  }
+                  view.dispatch(tr.scrollIntoView());
+                  return true;
+                }
+
+                if (!standalone.multiline && state.schema.nodes.inlineMath) {
+                  const node = state.schema.nodes.inlineMath.create({ latex: standalone.latex, spaced: false });
+                  const tr = state.tr.replaceWith(from, to, node);
+                  view.dispatch(tr.scrollIntoView());
+                  return true;
+                }
+              }
+
+              // Single-line plain text containing inline $...$ or $$...$$ formulas
+              const normalizedSingle = plain.replace(/\r\n/g, '\n');
+              if (!normalizedSingle.includes('\n') && state.schema.nodes.inlineMath) {
+                const segs = parseInlineMathSegments(normalizedSingle);
+                if (segs) {
+                  const nodes = segs.map((seg) =>
+                    seg.type === 'inlineMath'
+                      ? state.schema.nodes.inlineMath.create({ latex: seg.latex, spaced: seg.spaced })
+                      : state.schema.text(seg.text)
+                  );
+                  const tr = state.tr.replaceWith(from, to, nodes);
+                  view.dispatch(tr.scrollIntoView());
+                  return true;
+                }
+              }
+
+              return false;
             }
           }
         })
@@ -641,6 +1024,7 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
             const matchStart = range.from + prefix.length;
             const codeType = state.schema.marks.code;
             if (codeType && state.doc.rangeHasMark(matchStart, range.to, codeType)) return null;
+            if (isInsideUnclosedMath(state, matchStart)) return null;
             const innerStart = matchStart + 3;
             const innerEnd = innerStart + inner.length;
             const { tr } = state;
@@ -796,6 +1180,7 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
             const matchStart = range.from + prefix.length;
             const codeType = state.schema.marks.code;
             if (codeType && state.doc.rangeHasMark(matchStart, range.to, codeType)) return null;
+            if (isInsideUnclosedMath(state, matchStart)) return null;
             const textStart = matchStart + 1;
             const textEnd = textStart + text.length;
             const { tr } = state;
@@ -1001,6 +1386,8 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
             return found;
           })();
           if (hasNonTextChildren) return false;
+          const codeType = state.schema.marks.code;
+          if (codeType && state.doc.rangeHasMark($from.start(), $from.end(), codeType)) return false;
 
           const line = $from.parent.textContent.trim();
           const pos = $from.before($from.depth);
@@ -1041,6 +1428,11 @@ export function createTyporaUXExtension({ onApplyColor, onClearColor }) {
             const tr = state.tr.replaceWith(pos, end, nodes);
             view.dispatch(tr.scrollIntoView());
             return true;
+          }
+
+          const singleLineBlockMath = extractStandaloneBlockMath(line);
+          if (singleLineBlockMath && !singleLineBlockMath.multiline && state.schema.nodes.blockMath) {
+            return replaceWithBlock(state.schema.nodes.blockMath.create({ latex: singleLineBlockMath.latex }), false);
           }
 
           const fenceMatch = line.match(/^(?:```|~~~)\s*([a-zA-Z0-9_+#.-]*)$/);
