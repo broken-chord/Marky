@@ -162,18 +162,119 @@ function getCachedNodeHighlightSpans(node) {
   return cached;
 }
 
+function buildCodeBlockDecorationsForNode(node, pos) {
+  const spans = getCachedNodeHighlightSpans(node);
+  const contentStart = pos + 1;
+  const out = [];
+  for (const sp of spans) {
+    out.push(Decoration.inline(contentStart + sp.from, contentStart + sp.to, { class: sp.className }));
+  }
+  return out;
+}
+
 function buildIncrementalCodeDecorations(doc) {
   const decorations = [];
   doc.descendants((node, pos) => {
-    if (node.type.name !== 'codeBlock') return true;
-    const spans = getCachedNodeHighlightSpans(node);
-    const contentStart = pos + 1;
-    for (const sp of spans) {
-      decorations.push(Decoration.inline(contentStart + sp.from, contentStart + sp.to, { class: sp.className }));
+    if (node.type.name === 'codeBlock') {
+      const spans = getCachedNodeHighlightSpans(node);
+      const contentStart = pos + 1;
+      for (const sp of spans) {
+        decorations.push(Decoration.inline(contentStart + sp.from, contentStart + sp.to, { class: sp.className }));
+      }
+      return false;
     }
-    return false;
+    if (node.isTextblock || node.isAtom) return false;
+    return true;
   });
   return DecorationSet.create(doc, decorations);
+}
+
+// True O(1)-when-unrelated incremental DecorationSet update:
+// Typing in a regular paragraph never walks or reallocates code-block highlight decorations,
+// and converting/joining a codeBlock into a non-code textblock cleanly strips any mapped .hljs-* spans!
+function updateIncrementalCodeDecorations(tr, oldSet, newDoc) {
+  let mapped = oldSet.map(tr.mapping, newDoc);
+  const dirtyBlocks = new Map();
+  const clearNonCodeRanges = new Map(); // pos -> end
+  const docSize = newDoc.content.size;
+
+  const inspectEnclosingTextblock = (pos) => {
+    const $p = newDoc.resolve(pos);
+    for (let d = $p.depth; d > 0; d--) {
+      const n = $p.node(d);
+      if (n.type.name === 'codeBlock') {
+        dirtyBlocks.set($p.before(d), n);
+        return;
+      }
+      if (n.isTextblock) {
+        const bPos = $p.before(d);
+        clearNonCodeRanges.set(bPos, bPos + n.nodeSize);
+        return;
+      }
+    }
+  };
+
+  const markRange = (from, to) => {
+    const safeFrom = Math.max(0, Math.min(docSize, from));
+    const safeTo = Math.max(safeFrom, Math.min(docSize, to));
+    inspectEnclosingTextblock(safeFrom);
+    if (safeTo !== safeFrom) inspectEnclosingTextblock(safeTo);
+    newDoc.nodesBetween(safeFrom, safeTo, (node, pos) => {
+      if (node.type.name === 'codeBlock') {
+        dirtyBlocks.set(pos, node);
+        return false;
+      }
+      if (node.isTextblock) {
+        clearNonCodeRanges.set(pos, pos + node.nodeSize);
+        return false;
+      }
+      if (node.isAtom) return false;
+      return true;
+    });
+  };
+
+  for (let i = 0; i < tr.mapping.maps.length; i++) {
+    const stepMap = tr.mapping.maps[i];
+    const mapAfter = tr.mapping.slice(i + 1);
+    let sawMapRange = false;
+    stepMap.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+      sawMapRange = true;
+      markRange(mapAfter.map(newStart, -1), mapAfter.map(newEnd, 1));
+    });
+    // AttrStep / SetNodeMarkup (e.g. changing codeBlock language) has an empty stepMap;
+    // bias +1 so inserting a node at step.pos follows the shifted block start.
+    if (!sawMapRange) {
+      const step = tr.steps[i];
+      if (step && typeof step.pos === 'number') {
+        const mappedPos = Math.max(0, Math.min(docSize, mapAfter.map(step.pos, 1)));
+        const nodeAt = newDoc.nodeAt(mappedPos);
+        if (nodeAt) {
+          if (nodeAt.type.name === 'codeBlock') {
+            dirtyBlocks.set(mappedPos, nodeAt);
+          } else if (nodeAt.isTextblock) {
+            clearNonCodeRanges.set(mappedPos, mappedPos + nodeAt.nodeSize);
+          }
+        }
+      }
+    }
+  }
+
+  const toRemove = [];
+  for (const [start, end] of clearNonCodeRanges.entries()) {
+    const stale = mapped.find(start, end);
+    if (stale.length) toRemove.push(...stale);
+  }
+
+  const toAdd = [];
+  for (const [pos, node] of dirtyBlocks.entries()) {
+    const stale = mapped.find(pos, pos + node.nodeSize);
+    if (stale.length) toRemove.push(...stale);
+    toAdd.push(...buildCodeBlockDecorationsForNode(node, pos));
+  }
+
+  if (toRemove.length) mapped = mapped.remove(toRemove);
+  if (toAdd.length) mapped = mapped.add(newDoc, toAdd);
+  return mapped;
 }
 
 export const TyporaCodeBlock = CodeBlockLowlight.extend({
@@ -187,7 +288,7 @@ export const TyporaCodeBlock = CodeBlockLowlight.extend({
           },
           apply(tr, oldSet, _oldState, newState) {
             if (!tr.docChanged) return oldSet;
-            return buildIncrementalCodeDecorations(newState.doc);
+            return updateIncrementalCodeDecorations(tr, oldSet, newState.doc);
           }
         },
         props: {

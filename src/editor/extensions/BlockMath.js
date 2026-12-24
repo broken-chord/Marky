@@ -1,6 +1,44 @@
 import { Node, mergeAttributes, InputRule } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
-import katex from 'katex';
+import { renderKatexCached, hasCachedKatex } from '../mathCache.js';
+
+const activeBlockMathViews = new Set();
+const blockMathByDom = new WeakMap();
+let blockMathObserver = null;
+let blockMathObserverRoot = null;
+
+function getBlockMathObserver() {
+  if (typeof IntersectionObserver === 'undefined' || typeof document === 'undefined') return null;
+  const scroller = document.getElementById('editor-scroller') || null;
+  if (blockMathObserver && blockMathObserverRoot === scroller) return blockMathObserver;
+  if (blockMathObserver) {
+    blockMathObserver.disconnect();
+    blockMathObserver = null;
+  }
+  blockMathObserverRoot = scroller;
+  blockMathObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const flush = blockMathByDom.get(entry.target);
+        if (flush) flush();
+      }
+    },
+    { root: scroller, rootMargin: '800px 0px', threshold: 0 }
+  );
+  for (const flush of activeBlockMathViews) {
+    if (flush.dom && flush.dom.isConnected && !flush.rendered) {
+      blockMathObserver.observe(flush.dom);
+    }
+  }
+  return blockMathObserver;
+}
+
+export function flushAllBlockMathRenders() {
+  for (const flush of activeBlockMathViews) {
+    flush();
+  }
+}
 
 export const BlockMath = Node.create({
   name: 'blockMath',
@@ -110,7 +148,15 @@ export const BlockMath = Node.create({
         textarea.style.height = `${Math.max(48, textarea.scrollHeight)}px`;
       };
 
-      const renderPreview = (latex) => {
+      let isVisibleOrRendered = false;
+      let flushRender = null;
+
+      const renderPreviewNow = (latex) => {
+        isVisibleOrRendered = true;
+        if (flushRender) {
+          flushRender.rendered = true;
+          if (blockMathObserver) blockMathObserver.unobserve(wrapper);
+        }
         if (latex === lastRenderedLatex) return;
         lastRenderedLatex = latex;
         if (!latex || !latex.trim()) {
@@ -118,12 +164,7 @@ export const BlockMath = Node.create({
           return;
         }
         try {
-          preview.innerHTML = katex.renderToString(latex, {
-            displayMode: true,
-            throwOnError: false,
-            strict: false,
-            trust: false
-          });
+          preview.innerHTML = renderKatexCached(latex, true);
         } catch (err) {
           preview.innerHTML = '';
           const span = document.createElement('span');
@@ -132,6 +173,30 @@ export const BlockMath = Node.create({
           preview.appendChild(span);
         }
       };
+
+      const renderPreview = (latex, eager = false) => {
+        if (eager || isEditing || isVisibleOrRendered || !latex || !latex.trim() || hasCachedKatex(latex, true)) {
+          renderPreviewNow(latex);
+          return;
+        }
+        const obs = getBlockMathObserver();
+        if (!obs) {
+          renderPreviewNow(latex);
+          return;
+        }
+        if (lastRenderedLatex === null) {
+          preview.innerHTML = '<span class="math-empty">公式加载中…</span>';
+        }
+        obs.observe(wrapper);
+      };
+
+      flushRender = () => {
+        renderPreviewNow(currentNode.attrs.latex);
+      };
+      flushRender.dom = wrapper;
+      flushRender.rendered = false;
+      blockMathByDom.set(wrapper, flushRender);
+      activeBlockMathViews.add(flushRender);
 
       const focusTextarea = (placeCaretAtEnd = false) => {
         if (!isEditing) return;
@@ -275,6 +340,8 @@ export const BlockMath = Node.create({
         },
         destroy() {
           isEditing = false;
+          activeBlockMathViews.delete(flushRender);
+          if (blockMathObserver) blockMathObserver.unobserve(wrapper);
           if (focusRafId !== null) {
             cancelAnimationFrame(focusRafId);
             focusRafId = null;

@@ -13,7 +13,8 @@ import {
 } from './editor/createEditor.js';
 import { createSourceEditor } from './editor/sourceEditor.js';
 import { configureMermaidTheme, waitForPendingMermaidRenders } from './editor/extensions/MermaidBlock.js';
-import { setCurrentDocumentDir } from './editor/extensions/TyporaImage.js';
+import { flushAllBlockMathRenders } from './editor/extensions/BlockMath.js';
+import { setCurrentDocumentDir, ensureAllImagesLoaded } from './editor/extensions/TyporaImage.js';
 import { formatActiveCodeBlockAsTree, unformatActiveCodeBlockTree } from './editor/extensions/CodeBlockView.js';
 import { formatBranchTreeText, listNodeToBranchTree } from './editor/branchTree.js';
 import { buildOutlineTree, createOutlineCollapseState } from './editor/outlineTree.js';
@@ -337,9 +338,6 @@ function loadMarkdownIntoEditor(
       } else {
         editor.commands.setContent(html, false);
       }
-      if (resetHistory && sourceEditor) {
-        sourceEditor.resetDocument(markdownText);
-      }
     }
   } finally {
     suppressDirty = prevSuppress;
@@ -356,7 +354,15 @@ function loadMarkdownIntoEditor(
   }
   window.dispatchEvent(new CustomEvent('marky-doc-loaded'));
   refreshOutline();
-  refreshWordCount();
+  const loadSession = docSessionId;
+  const deferWordCount = () => {
+    if (loadSession === docSessionId) refreshWordCount();
+  };
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(deferWordCount, { timeout: 180 });
+  } else {
+    setTimeout(deferWordCount, 40);
+  }
   if (!findBar.classList.contains('hidden')) {
     computeFindMatches(false);
   }
@@ -611,7 +617,9 @@ function refreshOutline() {
           text: node.textContent.trim() || '（空标题）',
           pos
         });
+        return false;
       }
+      if (node.isTextblock || node.isAtom) return false;
     });
   }
 
@@ -1641,38 +1649,28 @@ async function openFolderViaDialog() {
 }
 
 // ==================== Portable HTML & Ready PDF / Print Export (Fixes F02, F47-F51) ====================
-async function waitForRenderReady() {
+async function waitForRenderReady({ loadAllImages = true } = {}) {
   try {
     await document.fonts?.ready;
   } catch {}
+  flushAllBlockMathRenders();
   await waitForPendingMermaidRenders();
-  const allImgs = Array.from(writeEl.querySelectorAll('img'));
-  // Temporarily promote lazy images to eager so exported PDF/HTML renders every image cleanly
-  const promotedLazy = [];
-  for (const img of allImgs) {
-    if (img.loading === 'lazy') {
-      img.loading = 'eager';
-      promotedLazy.push(img);
-    }
-  }
-  const imgs = allImgs.filter((img) => !img.complete);
-  if (imgs.length > 0) {
-    await Promise.race([
-      Promise.all(imgs.map((img) => img.decode().catch(() => {}))),
-      new Promise((r) => setTimeout(r, 3000))
-    ]);
+  let releaseHold = null;
+  if (loadAllImages) {
+    releaseHold = await ensureAllImagesLoaded({ timeoutMs: 15000 });
   }
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  return promotedLazy;
+  return releaseHold;
 }
 
-async function runWithRenderedWysiwyg(fn) {
+async function runWithRenderedWysiwyg(fn, { loadAllImages = true } = {}) {
   if (!isSourceMode) {
-    const promotedLazy = await waitForRenderReady();
+    let releaseHold = null;
     try {
+      releaseHold = await waitForRenderReady({ loadAllImages });
       return await fn();
     } finally {
-      for (const img of promotedLazy) img.loading = 'lazy';
+      releaseHold?.();
     }
   }
   const preservedSource = sourceEditor.getValue();
@@ -1688,12 +1686,12 @@ async function runWithRenderedWysiwyg(fn) {
     suppressDirty = prevSuppress;
   }
 
-  let promotedLazy = [];
+  let releaseHold = null;
   try {
-    promotedLazy = await waitForRenderReady();
+    releaseHold = await waitForRenderReady({ loadAllImages });
     return await fn();
   } finally {
-    for (const img of promotedLazy) img.loading = 'lazy';
+    releaseHold?.();
     writeEl.classList.add('hidden');
     sourceEditorEl.classList.remove('hidden');
   }
@@ -1760,6 +1758,13 @@ async function handleExportHTML() {
       });
     });
 
+    // Strip virtualized placeholder attributes/sizing from cloned image wrappers so exported HTML renders cleanly
+    clone.querySelectorAll('.typora-image-wrap').forEach((wrapEl) => {
+      wrapEl.removeAttribute('data-img-state');
+      wrapEl.style.minHeight = '';
+      wrapEl.style.minWidth = '';
+    });
+
     // Convert marky-local:// images to embedded base64 data URIs and always strip private local path attributes
     const imgEls = Array.from(clone.querySelectorAll('img'));
     const localPrefix = `${PROTOCOL_SCHEME}://`;
@@ -1768,15 +1773,20 @@ async function handleExportHTML() {
       const src = imgEl.getAttribute('src') || '';
       const rawSrc = imgEl.getAttribute('data-raw-src') || src;
       imgEl.removeAttribute('data-raw-src');
-      if (src.startsWith(localPrefix) || !/^(https?:|data:)/i.test(rawSrc)) {
+      if (src.startsWith(localPrefix) || (rawSrc && !/^(https?:|data:)/i.test(rawSrc))) {
         const res = await window.marky.getImageDataUrl?.({ rawSrc, docPath: currentFilePath });
         if (res?.ok && res.dataUrl) {
           imgEl.setAttribute('src', res.dataUrl);
+          imgEl.classList.remove('hidden');
+          imgEl.closest?.('.typora-image-wrap')?.querySelector('.typora-image-broken')?.remove();
         } else {
           missingImageCount++;
           imgEl.setAttribute('src', '');
           imgEl.setAttribute('data-export-missing', 'true');
         }
+      } else if (!src && rawSrc) {
+        imgEl.setAttribute('src', rawSrc);
+        imgEl.classList.remove('hidden');
       }
     }
     if (missingImageCount > 0) {
@@ -1798,7 +1808,7 @@ async function handleExportHTML() {
   ${clone.outerHTML}
 </body>
 </html>`;
-  });
+  }, { loadAllImages: false });
 
   const res = await window.marky.exportHTML({
     htmlContent,

@@ -5,15 +5,49 @@ let mermaidCounter = 0;
 let currentMermaidTheme = 'default';
 const pendingMermaidRenders = new Set();
 const scheduledMermaidFlushes = new Set();
+const activeMermaidViews = new Set();
+const mermaidByDom = new WeakMap();
+let mermaidObserver = null;
+let mermaidObserverRoot = null;
+
+function getMermaidObserver() {
+  if (typeof IntersectionObserver === 'undefined' || typeof document === 'undefined') return null;
+  const scroller = document.getElementById('editor-scroller') || null;
+  if (mermaidObserver && mermaidObserverRoot === scroller) return mermaidObserver;
+  if (mermaidObserver) {
+    mermaidObserver.disconnect();
+    mermaidObserver = null;
+  }
+  mermaidObserverRoot = scroller;
+  mermaidObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const ctrl = mermaidByDom.get(entry.target);
+        if (ctrl) ctrl.onVisible();
+      }
+    },
+    { root: scroller, rootMargin: '600px 0px', threshold: 0 }
+  );
+  for (const ctrl of activeMermaidViews) {
+    if (ctrl.dom && ctrl.dom.isConnected && !ctrl.hasRendered) {
+      mermaidObserver.observe(ctrl.dom);
+    }
+  }
+  return mermaidObserver;
+}
 
 export async function waitForPendingMermaidRenders() {
+  for (const ctrl of Array.from(activeMermaidViews)) {
+    try { ctrl.forceRenderIfDeferred(); } catch {}
+  }
   for (const flush of Array.from(scheduledMermaidFlushes)) {
     try { flush(); } catch {}
   }
   if (pendingMermaidRenders.size === 0) return;
   await Promise.race([
     Promise.allSettled(Array.from(pendingMermaidRenders)),
-    new Promise((r) => setTimeout(r, 3000))
+    new Promise((r) => setTimeout(r, 4000))
   ]);
 }
 
@@ -25,6 +59,9 @@ export function configureMermaidTheme(appTheme) {
     theme: currentMermaidTheme,
     fontFamily: '"Segoe UI", "Microsoft YaHei", sans-serif'
   });
+  for (const ctrl of activeMermaidViews) {
+    ctrl.onThemeChanged();
+  }
 }
 
 configureMermaidTheme('github');
@@ -94,7 +131,13 @@ export const MermaidBlock = Node.create({
         textarea.style.height = `${Math.max(84, textarea.scrollHeight)}px`;
       };
 
+      let ctrl = null;
+
       const renderDiagram = async (code) => {
+        if (ctrl && !ctrl.hasRendered) {
+          ctrl.hasRendered = true;
+          if (mermaidObserver) mermaidObserver.unobserve(wrapper);
+        }
         const mySeq = ++renderSeq;
         const trimmed = (code || '').trim();
         if (!trimmed) {
@@ -228,6 +271,9 @@ export const MermaidBlock = Node.create({
 
       const setEditing = (next) => {
         isEditing = Boolean(next);
+        if (isEditing && ctrl && !ctrl.hasRendered) {
+          renderDiagram(currentNode.attrs.code);
+        }
         if (isEditing && !outsideListenerActive) {
           document.addEventListener('mousedown', onOutsideClick, true);
           outsideListenerActive = true;
@@ -244,10 +290,34 @@ export const MermaidBlock = Node.create({
         setEditing(true);
       });
 
-      const onThemeEvent = () => renderDiagram(currentNode.attrs.code);
-      window.addEventListener('marky-theme-updated', onThemeEvent);
+      ctrl = {
+        dom: wrapper,
+        hasRendered: false,
+        onVisible() {
+          if (destroyed || this.hasRendered) return;
+          renderDiagram(currentNode.attrs.code);
+        },
+        forceRenderIfDeferred() {
+          if (destroyed || this.hasRendered) return;
+          renderDiagram(currentNode.attrs.code);
+        },
+        onThemeChanged() {
+          if (!destroyed && this.hasRendered) {
+            renderDiagram(currentNode.attrs.code);
+          }
+        }
+      };
 
-      renderDiagram(currentNode.attrs.code);
+      mermaidByDom.set(wrapper, ctrl);
+      activeMermaidViews.add(ctrl);
+      const obs = getMermaidObserver();
+      if (obs) {
+        preview.innerHTML = '<div class="mermaid-empty">Mermaid 图表加载中…</div>';
+        obs.observe(wrapper);
+      } else {
+        ctrl.hasRendered = true;
+        renderDiagram(currentNode.attrs.code);
+      }
 
       return {
         dom: wrapper,
@@ -259,7 +329,7 @@ export const MermaidBlock = Node.create({
           if (document.activeElement !== textarea) {
             textarea.value = newCode;
           }
-          if (changed && newCode !== lastScheduledCode) {
+          if (changed && newCode !== lastScheduledCode && ctrl.hasRendered) {
             clearScheduledRender();
             lastScheduledCode = newCode;
             renderDiagram(newCode);
@@ -275,11 +345,12 @@ export const MermaidBlock = Node.create({
         destroy() {
           destroyed = true;
           clearScheduledRender();
+          activeMermaidViews.delete(ctrl);
+          if (mermaidObserver) mermaidObserver.unobserve(wrapper);
           if (outsideListenerActive) {
             document.removeEventListener('mousedown', onOutsideClick, true);
             outsideListenerActive = false;
           }
-          window.removeEventListener('marky-theme-updated', onThemeEvent);
         }
       };
     };

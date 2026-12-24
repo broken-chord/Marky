@@ -1016,6 +1016,7 @@ if (!gotTheLock) {
         const response = await net.fetch(pathToFileURL(resolved).href);
         const headers = new Headers(response.headers);
         headers.set('Content-Type', imageMime(resolved));
+        headers.set('Cache-Control', 'private, max-age=30');
         headers.set('X-Content-Type-Options', 'nosniff');
         headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
         return new Response(response.body, { status: response.status, headers });
@@ -1752,8 +1753,16 @@ handle('export:html', async (event, payload = {}) => {
 
 handle('export:print', (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (win) win.webContents.print({ printBackground: true });
-  return true;
+  if (!win || win.isDestroyed()) return { printed: false };
+  return new Promise((resolve) => {
+    try {
+      win.webContents.print({ printBackground: true }, (success, failureReason) => {
+        resolve({ printed: Boolean(success), failureReason: failureReason || null });
+      });
+    } catch (err) {
+      resolve({ printed: false, failureReason: err?.message || String(err) });
+    }
+  });
 });
 
 // Window state & prefs

@@ -64,7 +64,9 @@ export const TocBlock = Node.create({
               text: n.textContent.trim() || '（空标题）',
               pos
             });
+            return false;
           }
+          if (n.isTextblock || n.isAtom) return false;
         });
 
         // Skip expensive DOM rebuild on large docs (e.g. 300+ headings) when headings didn't change

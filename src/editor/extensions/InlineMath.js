@@ -1,5 +1,5 @@
 import { Node, mergeAttributes, InputRule } from '@tiptap/core';
-import katex from 'katex';
+import { renderKatexCached } from '../mathCache.js';
 
 let activeInlinePopover = null;
 
@@ -137,12 +137,7 @@ export const InlineMath = Node.create({
           return;
         }
         try {
-          dom.innerHTML = katex.renderToString(latex, {
-            displayMode: false,
-            throwOnError: false,
-            strict: false,
-            trust: false
-          });
+          dom.innerHTML = renderKatexCached(latex, false);
         } catch {
           dom.textContent = `$${latex}$`;
         }
